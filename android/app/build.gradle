@@ -6,7 +6,7 @@ android {
     applicationId 'de.norvex.leitstelle'
     minSdk 24
     targetSdk 34
-    versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+    versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
     versionName "0.3." + (System.getenv('GITHUB_RUN_NUMBER') ?: '1')
   }
   sourceSets { main { assets.srcDirs = ['../../www'] } }
