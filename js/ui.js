@@ -87,7 +87,9 @@ function settingsDlg(fromMenu){
  <div class="toggle"><span><b>Klinik automatisch wählen</b><br><span class="t2">Nächstes passendes Krankenhaus ohne Sprechwunsch</span></span><input type="checkbox" id="oH" ${st.autoHosp?'checked':''}></div>
  <div class="toggle"><span><b>Personal automatisch einstellen</b><br><span class="t2">Wachen füllen sich bis zur Fahrzeugbesatzung auf</span></span><input type="checkbox" id="oP" ${st.autoHire?'checked':''}></div>
  <div class="toggle"><span><b>Spielgeschwindigkeit</b></span><span class="seg">${(S()&&S().mode==='sandbox'?[1,2,4,8]:[1,2,4]).map(x=>`<button data-sp="${x}" aria-pressed="${st.speed===x}">${x}×</button>`).join('')}</span></div>
+ ${window.LeitstelleApp?`<div class="toggle"><span><b>App-Version</b><br><span class="t2">Build ${window.LeitstelleApp.build()}</span></span><button class="btn ghost sm" id="oU">Nach Updates suchen</button></div>`:''}
  <div style="margin-top:14px"><button class="btn" id="oX" style="width:100%">Fertig</button></div>`);
+ if($('oU')) $('oU').onclick=()=>window.LeitstelleApp.checkUpdate();
  const box=$('dlgBox'); const apply=()=>{ if(!S()) return; Object.assign(S().settings,{sound:$('oS').checked,buildings3d:$('o3').checked,autoHosp:$('oH').checked,autoHire:$('oP').checked}); M.apply3d(); G.save(); hud(); };
  box.querySelectorAll('input').forEach(i=>i.onchange=apply); box.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>{ if(S()){ S().settings.speed=+b.dataset.sp; G.save(); hud(); } settingsDlg(fromMenu); });
  $('oX').onclick=closeDlg;

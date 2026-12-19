@@ -9,7 +9,12 @@ android {
     versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
     versionName "0.4." + (System.getenv('GITHUB_RUN_NUMBER') ?: '1')
   }
+  signingConfigs {
+    fixed { storeFile file('../leitstelle.keystore'); storePassword System.getenv('KEYSTORE_PASSWORD'); keyAlias 'leitstelle'; keyPassword System.getenv('KEYSTORE_PASSWORD') }
+  }
+  buildTypes { debug { signingConfig signingConfigs.fixed } }
+  buildFeatures { buildConfig true }
   sourceSets { main { assets.srcDirs = ['../../www'] } }
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
-dependencies { implementation 'androidx.webkit:webkit:1.11.0' }
+dependencies { implementation 'androidx.webkit:webkit:1.11.0'; implementation 'androidx.core:core:1.13.1' }
