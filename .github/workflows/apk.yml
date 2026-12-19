@@ -20,7 +20,7 @@ jobs:
         working-directory: android
         run: |
           set -o pipefail
-          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log || { grep -E "error:|What went wrong|FAILURE|Could not|> " build.log | head -40 | while read -r l; do echo "::error::$l"; done; exit 1; }
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log || { { grep -A12 "What went wrong" build.log; grep -E "Caused by|error:" build.log | head -15; } | head -45 | while read -r l; do echo "::error::$l"; done; exit 1; }
       - name: APK umbenennen
         run: cp android/app/build/outputs/apk/debug/app-debug.apk Leitstelle.apk
       - uses: actions/upload-artifact@v4
