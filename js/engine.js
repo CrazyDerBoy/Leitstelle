@@ -18,7 +18,7 @@ const G = (() => {
 
  /* ---------- Spielstand ---------- */
  function fresh(o){
-  return {v:2,name:o.name||'Leitstelle',city:{name:o.city,ll:o.ll},mode:o.mode||'normal',cash:o.mode==='real'?3000000:5000000,xp:0,level:1,clock:0,nextId:1,
+  return {v:2,name:o.name||'Leitstelle',city:{name:o.city,ll:o.ll},mode:o.mode||'normal',cash:o.mode==='sandbox'?1e12:o.mode==='real'?3000000:5000000,xp:0,level:o.mode==='sandbox'?99:1,clock:0,nextId:1,
    stations:[],vehicles:[],people:[],missions:[],radio:[],hospitals:[],applicants:[],lastSpawn:0,lastCost:0,
    stats:{done:{fw:0,rd:0,pol:0},earned:0,spent:0,patients:0,prisoners:0},settings:{sound:true,speed:1,autoHosp:false,autoHire:true,buildings3d:true}};
  }
@@ -45,10 +45,10 @@ const G = (() => {
  const person = id => S.people.find(p=>p.id===id);
  const mission = id => S.missions.find(m=>m.id===id);
  const stType = s => STATION_TYPES[s.type];
- function money(n,why){ S.cash+=n; if(n>0) S.stats.earned+=n; else S.stats.spent-=n; emit('cash',{n,why}); }
+ function money(n,why){ if(S.mode==='sandbox'){ S.cash=1e12; if(n<0){ S.stats.spent-=n; return; } } S.cash+=n; if(n>0) S.stats.earned+=n; else S.stats.spent-=n; emit('cash',{n,why}); }
  function radio(who,org,f,txt,req){ const r={id:uid('r'),t:clockStr(S.clock),who,org,f,txt,req:req||null}; S.radio.push(r); if(S.radio.length>150) S.radio.splice(0,S.radio.length-150); emit('radio',r); return r; }
- function addXp(n){ S.xp+=n; while(S.xp>=xpNeed(S.level)){ S.xp-=xpNeed(S.level); S.level++; emit('levelup',S.level); } }
- function dailyCost(){ const staff=S.people.reduce((a,p)=>a+SALARY[p.org]/30,0); const sts=S.stations.reduce((a,s)=>a+stType(s).price*.002*s.lvl,0); const vs=S.vehicles.reduce((a,v)=>a+VT[v.type].price*.001,0); return Math.round(staff+sts+vs); }
+ function addXp(n){ if(S.mode==='sandbox') return; S.xp+=n; while(S.xp>=xpNeed(S.level)){ S.xp-=xpNeed(S.level); S.level++; emit('levelup',S.level); } }
+ function dailyCost(){ if(S&&S.mode==='sandbox') return 0; const staff=S.people.reduce((a,p)=>a+SALARY[p.org]/30,0); const sts=S.stations.reduce((a,s)=>a+stType(s).price*.002*s.lvl,0); const vs=S.vehicles.reduce((a,v)=>a+VT[v.type].price*.001,0); return Math.round(staff+sts+vs); }
 
  /* ---------- Wachen ---------- */
  function canBuild(type){ const t=STATION_TYPES[type]; if(t.lvl&&S.level<t.lvl) return 'Ab Level '+t.lvl; if(S.cash<t.price) return 'Nicht genug Geld'; return ''; }
@@ -110,7 +110,7 @@ const G = (() => {
  function transfer(pid,stId){ const p=person(pid),s=st(stId); if(p.busy) throw new Error('Person ist gerade im Einsatz'); if(stType(s).org!==p.org&&!(p.courses.includes('Pilot (Hubschrauber)'))) throw new Error('Falsche Organisation'); if(S.people.filter(x=>x.st===stId).length>=staffCap(s)) throw new Error('Wache ist voll besetzt'); p.st=stId; emit('people'); save(); }
  function courseFor(p){ return COURSES.filter(c=>(c[1]===p.org||c[0]==='Pilot (Hubschrauber)'||(c[0]==='Notarzt'&&p.org==='rd'))&&c[2]>0&&!p.courses.includes(c[0])&&(!c[4]||p.courses.includes(c[4]))).map(c=>c[0]); }
  function hasSchool(org){ return S.stations.find(s=>s.type===({fw:'sfw',rd:'srd',pol:'spol'})[org]); }
- function train(pids,course){ const c=COURSE[course]; const sch=hasSchool(c.org==='rd'||course==='Pilot (Hubschrauber)'?'rd':c.org); const mult=sch?1:2; const cost=c.cost*pids.length*(sch?1:1.5);
+ function train(pids,course){ const c=COURSE[course]; const sch=hasSchool(c.org==='rd'||course==='Pilot (Hubschrauber)'?'rd':c.org); const mult=S.mode==='sandbox'?0:sch?1:2; const cost=c.cost*pids.length*(sch?1:1.5);
   if(S.cash<cost) throw new Error('Nicht genug Geld'); for(const id of pids){ const p=person(id); if(p.busy||p.training) throw new Error(p.name+' ist nicht verfügbar'); }
   money(-cost,'Lehrgang '+course); pids.forEach(id=>{person(id).training={course,until:S.clock+c.min*MIN*mult}}); emit('people'); save(); }
 
@@ -119,8 +119,8 @@ const G = (() => {
  function eligible(){ const orgs=ownOrgs(), types=new Set(S.vehicles.map(v=>v.type));
   return MISSIONS.filter(m=>m.lvl<=S.level&&m.orgs.every(o=>orgs.has(o))&&Object.keys(m.need).every(r=>ROLES[r][1].some(t=>types.has(t)))&&(!m.pat[1]||['RTW','S-RTW','NAW'].some(t=>types.has(t)))&&(!m.pris[1]||types.has('FuStW')||types.has('ZivKfz'))); }
  const maxOpen = () => Math.min(25, 2 + Math.ceil(S.vehicles.filter(v=>VT[v.type].crewMin>0).length/2.5));
- function spawn(force){
-  const pool=eligible(); if(!pool.length) return null; const open=S.missions.filter(m=>!m.done).length; if(!force&&open>=maxOpen()) return null;
+ function spawn(force,tid){
+  const pool=tid?MISSIONS.filter(m=>m.id===tid):eligible(); if(!pool.length) return null; const open=S.missions.filter(m=>!m.done).length; if(!force&&open>=maxOpen()) return null;
   const base=S.stations.filter(s=>HOSTS[stType(s).org].includes(s.type)); if(!base.length) return null;
   const tpl=pick(pool), from=pick(base), ll=offset(from.ll,rnd(.6,from.type==='ff'?5:3.5),rnd(0,6.28));
   const m={id:uid('m'),nr:++S.missionNr||(S.missionNr=1),tid:tpl.id,name:tpl.name,kw:tpl.kw,org:tpl.org,orgs:tpl.orgs,need:Object.assign({},tpl.need),reward:tpl.reward,dur:tpl.dur,
@@ -188,6 +188,15 @@ const G = (() => {
  async function goHome(v){ const s=st(v.st); v.fms=1; v.patient=null; v.prisoners=0; radio(v.call,VT[v.type].org,1,'Einsatzbereit über Funk, Rückfahrt zur Wache.'); if(!s){ v.fms=2; releaseCrew(v); return; } await routeTo(v,s.ll,false); v.arriveFn='home'; emit('vehicles'); }
  function ackNachf(rid){ const r=S.radio.find(x=>x.id===rid); if(r) r.req=null; emit('radio'); }
 
+
+ /* ---------- Sandkasten-Werkzeuge ---------- */
+ function sbFinishAll(){ S.missions.filter(m=>!m.done).forEach(m=>{ if(!m.sent.length){ m.done=true; m.doneAt=S.clock; } else finish(m); }); emit('mission'); save(); }
+ function sbRecallAll(){ S.vehicles.forEach(v=>{ const s=st(v.st); v.moving=false; v.path=null; v.pendingGo=false; v.unloadAt=null; v.patient=null; v.prisoners=0; v.arriveFn=null; v.mission=null; if(v.fms!==6) v.fms=2; if(s) v.ll=s.ll.slice(); releaseCrew(v); });
+  S.missions.forEach(m=>{ if(!m.done){ m.sent=[]; m.work=null; } }); S.radio.forEach(r=>r.req=null); emit('vehicles'); save(); }
+ function sbFillStaff(){ let n=0; for(const s of S.stations){ if(!stType(s).staff) continue; const org=stType(s).org; while(S.people.filter(p=>p.st===s.id).length<staffCap(s)){ hireNew(s,true); n++; } } emit('people'); save(); return n; }
+ function sbAllCourses(){ for(const p of S.people){ p.training=null; for(const c of COURSES) if(c[1]===p.org&&!p.courses.includes(c[0])) p.courses.push(c[0]); } emit('people'); save(); }
+ function sbMaxStations(){ for(const s of S.stations){ const t=stType(s); s.lvl=t.max; for(const [n] of t.ext) if(!s.ext.includes(n)) s.ext.push(n); if(s.type==='kh'){ const h=S.hospitals.find(h=>h.id===s.id); if(h) h.dep=s.ext; } } emit('stations'); save(); }
+
  /* ---------- Routing ---------- */
  const straight=(a,b)=>[a,b];
  async function route(a,b,air){
@@ -228,7 +237,7 @@ const G = (() => {
   for(const m of S.missions){ if(!m.done&&m.work&&S.clock>=m.work+m.dur*MIN) finish(m); if(!m.done&&m.work&&missingRoles(m).length) m.work=null; }
   S.missions=S.missions.filter(m=>!m.done||S.clock-m.doneAt<20*MIN||S.vehicles.some(v=>v.mission===m.id&&v.fms!==2));
   for(const p of S.people) if(p.training&&S.clock>=p.training.until){ p.courses.push(p.training.course); emit('trained',{p,c:p.training.course}); p.training=null; }
-  const gap=Math.max(2,9-S.stations.length*.6)*MIN; if(S.clock-S.lastSpawn>gap){ S.lastSpawn=S.clock; if(Math.random()<.85) spawn(); }
+  const rate=S.settings.spawnRate??1; const gap=Math.max(2,9-S.stations.length*.6)*MIN/(rate||1); if(rate&&S.clock-S.lastSpawn>gap){ S.lastSpawn=S.clock; if(Math.random()<.85) spawn(rate>=4); }
   if(S.clock-S.lastCost>=60*MIN){ S.lastCost=S.clock; money(-Math.round(dailyCost()/24),'Laufende Kosten'); }
   if(S.settings.autoHire&&Math.random()<dtReal/6000){ const s=S.stations.find(s=>s.autoHire!==false&&stType(s).staff&&S.people.filter(p=>p.st===s.id).length<Math.min(staffCap(s),S.vehicles.filter(v=>v.st===s.id).reduce((a,v)=>a+VT[v.type].crewMax,0)+2)); if(s){ hireNew(s); money(-1500,'Einstellung'); } }
   if(!S.applicants.length||Math.random()<dtReal/120000) refreshApplicants();
@@ -240,6 +249,6 @@ const G = (() => {
  return {get S(){return S},VT,ROLE_OF,COURSE,FMS_T,MIN,get MISSIONS(){return MISSIONS},set online(x){online=x},get online(){return online},paused:false,
   on:f=>listeners.push(f),emit,save,slots,load,del,exportCode,importCode,newGame,loadMissions,km,clockStr,day,xpNeed,dailyCost,
   st,veh,person,mission,stType,slotsOf,staffCap,upCost,canBuild,build,upgrade,buildExt,renameStation,sellStation,reqMissing,nextCall,buyVehicle,renameVehicle,setFms6,sellVehicle,moveVehicle,isFree,crewIssue,hostOk,
-  refreshApplicants,hire,fire,renamePerson,transfer,courseFor,hasSchool,train,spawn,missingRoles,enRouteRoles,fulfilled,aao,alarm,recall,toHospital,toCell,bestHospital,ackNachf,searchCity,tick,
+  refreshApplicants,sbFinishAll,sbRecallAll,sbFillStaff,sbAllCourses,sbMaxStations,hire,fire,renamePerson,transfer,courseFor,hasSchool,train,spawn,missingRoles,enRouteRoles,fulfilled,aao,alarm,recall,toHospital,toCell,bestHospital,ackNachf,searchCity,tick,
   get slot(){return slot}};
 })();
