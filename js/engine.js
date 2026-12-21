@@ -93,7 +93,7 @@ const G = (() => {
   S.stations.forEach(s=>{ if(!s.state) s.state=km(s.ll,S.city.ll)<20?S.state:stateNear(s.ll); });
   S.people.forEach(p=>{ if(p.xp==null) p.xp=0; if(p.f==null) p.f=FIRST.indexOf(p.name.split(' ')[0])>=30; if(p.ops==null) p.ops=0; setRank(p); });
   S.applicants.forEach(p=>{ if(p.xp==null) p.xp=0; if(p.f==null) p.f=FIRST.indexOf(p.name.split(' ')[0])>=30; });
-  S.missions.forEach(m=>{ if(m.wl==null) m.wl=0; if(m.idle===undefined) m.idle=m.sent.length?null:S.clock; delete m.call; });
+  S.missions.forEach(m=>{ if(m.esc&&!m.escDone){ m.esc=null; m.escDone=true; } if(m.arrived==null) m.arrived=!!m.explored; m.explored=true; if(m.wl==null) m.wl=0; if(m.idle===undefined) m.idle=m.sent.length?null:S.clock; delete m.call; });
   S.vehicles=S.vehicles.filter(v=>VT[v.type]);
   if(!S.weather) setWeather(wxPick());
   rollDay(); S.prank=playerRank().idx;
@@ -266,13 +266,17 @@ const G = (() => {
   const tpl=tid?pool[0]:pickTpl(pool); if(!tpl) return null; const evd=tpl.ev&&[...activeEvents(),...upcoming(400)].find(e=>e.id===tpl.ev);
   const from=pick(base), ll=evd&&evd.center?offset(S.city.ll,rnd(.1,1.4),rnd(0,6.28)):offset(from.ll,rnd(.6,from.type==='ff'?5:3.5),rnd(0,6.28));
   const m={id:uid('m'),nr:++S.missionNr||(S.missionNr=1),tid:tpl.id,name:tpl.name,kw:tpl.kw,org:tpl.org,orgs:tpl.orgs,need:Object.assign({},tpl.need),reward:tpl.reward,dur:tpl.dur,
-   ll,addr:pick(STREETS)+' '+ri(1,120),at:clockStr(S.clock),t0:S.clock,idle:S.clock,wl:0,explored:false,sent:[],work:null,done:false,patients:[],pris:ri(tpl.pris[0],tpl.pris[1]),prisLeft:0,esc:tpl.esc||null,escDone:false,fresh:true,big:!!tpl.big,ev:tpl.ev||null,evName:evd?evd.n:null,wx:S.weather.k};
+   ll,addr:pick(STREETS)+' '+ri(1,120),at:clockStr(S.clock),t0:S.clock,idle:S.clock,wl:0,explored:true,arrived:false,sent:[],work:null,done:false,patients:[],pris:ri(tpl.pris[0],tpl.pris[1]),prisLeft:0,esc:tpl.esc||null,escDone:false,fresh:true,big:!!tpl.big,ev:tpl.ev||null,evName:evd?evd.n:null,wx:S.weather.k};
   const np=ri(tpl.pat[0],tpl.pat[1]); const pool2=DIAG.filter(d=>({fire:['Rauchgasvergiftung','Verbrennungen 2. Grades','Atemnot'],trauma:['Polytrauma','Oberschenkelfraktur','Schädel-Hirn-Trauma','Prellungen','Platzwunde','Wirbelsäulenverletzung'],water:['Beinahe-Ertrinken','Unterkühlung'],tox:['Rauchgasvergiftung','Atemnot']}[tpl.diag]||[tpl.diag]).includes(d[0]));
   for(let i=0;i<np;i++){ const d=pool2.length?pick(pool2):pick(DIAG); m.patients.push({id:uid('pa'),diag:d[0],dep:d[1],na:!!d[2]&&i===0,state:'wait',veh:null}); }
+  // Keine Überraschungen: was ein Einsatz zusätzlich braucht, steht von Anfang an fest
+  if(tpl.esc&&Math.random()<tpl.esc.chance){ let added=false; for(const[k,n] of Object.entries(tpl.esc.add)) if(n>0&&ROLES[k]&&ROLES[k][1].some(t=>VT[t]&&VT[t].lvl<=S.level)){ m.need[k]=(m.need[k]||0)+n; added=true; } if(added) m.extra=ESC_DESC[tpl.esc.text]||tpl.esc.text; }
+  m.esc=null; m.escDone=true;
   patientNeeds(m); if(m.pris) m.need.FUSTW=Math.max(m.need.FUSTW||0,Math.min(m.pris,4));
   if(m.big){ S.stats.big++; rollDay(); S.today.big++; radio('Leitstelle','ls',5,`Großlage: ${m.kw} ${m.name}, ${m.addr}. Vollalarm prüfen!`); }
   S.missions.push(m); emit('mission:new',m); geocode(m); save(); return m;
  }
+ const ESC_DESC={'Ausbreitung des Feuers, weitere Kräfte nachgefordert':'Das Feuer breitet sich aus, es werden mehr Kräfte gebraucht','Brand greift auf Nachbargebäude über':'Der Brand droht auf Nachbargebäude überzugreifen','Patient kritisch, Rettungshubschrauber nachgefordert':'Patient in kritischem Zustand, Rettungshubschrauber nötig','Spurensicherung angefordert':'Spurensicherung nötig','Suche ausgeweitet, Bereitschaftspolizei angefordert':'Großräumige Suche, Bereitschaftspolizei nötig','Täter flüchtig, Hubschrauber angefordert':'Täter flüchtig, Polizeihubschrauber nötig','Täter verschanzt, SEK angefordert':'Täter hat sich verschanzt, SEK nötig'};
  function patientNeeds(m){ const np=m.patients.length; if(np){ m.need.RTW=Math.max(m.need.RTW||0,np); if(m.patients.some(p=>p.na)&&!m.need.NEF&&!m.need.RTH) m.need.NEF=1; } }
  /* Verschlimmerung, wenn niemand kommt */
  const ESC_T = () => S.mode==='real'?[10,22,40]:[12,28,50];
@@ -342,8 +346,7 @@ const G = (() => {
 
  function onArrive(v){
   if(v.arriveFn==='mission'){ const m=mission(v.mission); if(!m||m.done){ goHome(v); return; } v.fms=4; radio(v.call,VT[v.type].org,4,`Am Einsatzort ${m.addr}.`);
-   if(!m.explored){ m.explored=true; radio(v.call,VT[v.type].org,4,`Lagemeldung: ${m.name}.${m.patients.length?' '+m.patients.length+' Patient'+(m.patients.length>1?'en':'')+'.':''}${m.pris?' '+m.pris+' Tatverdächtige.':''}`);
-    if(m.esc&&!m.escDone&&Math.random()<m.esc.chance){ m.escDone=true; for(const[k,n] of Object.entries(m.esc.add)) if(n>0&&ROLES[k][1].some(t=>VT[t].lvl<=S.level)) m.need[k]=(m.need[k]||0)+n; radio(v.call,VT[v.type].org,5,'Nachforderung: '+m.esc.text+'.','nachf:'+m.id); } }
+   if(!m.arrived){ m.arrived=true; radio(v.call,VT[v.type].org,4,`Lage bestätigt: ${m.name}.${m.patients.length?' '+m.patients.length+' Patient'+(m.patients.length>1?'en':'')+'.':''}${m.pris?' '+m.pris+' Tatverdächtige.':''}`); }
    checkWork(m); emit('mission',m); }
   else if(v.arriveFn==='hosp'){ v.fms=8; const h=S.hospitals.find(x=>x.id===v.dest); radio(v.call,'rd',8,`Am Transportziel ${h?h.name:''}.`); v.unloadAt=S.clock+5*MIN; }
   else if(v.arriveFn==='cell'){ v.fms=8; const s=st(v.dest); radio(v.call,'pol',8,`Gefangene an ${s?s.name:''} übergeben.`); v.unloadAt=S.clock+4*MIN; }
