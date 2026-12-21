@@ -6,7 +6,8 @@ const M = (() => {
  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const DROP='<svg class="drop" viewBox="0 0 38 48"><path d="M19 47C19 47 2 30 2 18a17 17 0 0 1 34 0c0 12-17 29-17 29z"/></svg>';
  const ORG_ICON={fw:'flame',rd:'cross',pol:'shield'};
- const ST_ICON={ff:'home',bf:'home',flfw:'plane',rw:'cross',lrs:'heli',pw:'shield',bepo:'users',sek:'target',phs:'heli',wsp:'anchor',kh:'hosp',sfw:'school',srd:'school',spol:'school'};
+ const ST_ICON={ff:'home',bf:'home',flfw:'plane',rw:'cross',lrs:'heli',pw:'shield',bepo:'users',sek:'target',phs:'heli',wsp:'anchor',kh:'hosp',sfw:'school',srd:'school',spol:'school',superfw:'star',superrd:'star',superpol:'star'};
+ let amb=null, wxl=null, ambKey='', seen=new Set();
 
  function fakeStyle(c){
   let seed=Math.round(c[0]*1000+c[1]*100)%2147483646+1; const r=(a,b)=>{seed=(seed*16807)%2147483647;return a+(seed/2147483647)*(b-a)};
@@ -41,6 +42,7 @@ const M = (() => {
   map.on('error',()=>{ if(!map.isStyleLoaded()) useFallback(); });
   map.on('style.load',()=>{ add3d(); if(!ready){ ready=true; readyFns.forEach(f=>f()); } });
   setTimeout(()=>{ if(!map.isStyleLoaded()) useFallback(); },4500);
+  const cc=map.getCanvasContainer(); amb=document.createElement('div'); amb.className='amb'; wxl=document.createElement('div'); wxl.className='wxl'; cc.appendChild(amb); cc.appendChild(wxl);
   map.on('click',e=>{ if(clickFn){ const f=clickFn; clickFn=null; document.body.classList.remove('placing'); f([e.lngLat.lng,e.lngLat.lat]); } });
  }
  let clickFn=null;
@@ -57,16 +59,21 @@ const M = (() => {
  function mk(id,ll,html,fn,anchor='center'){ if(!map) return; let m=markers[id]; if(m){ m.setLngLat(ll); if(m._html!==html){ m.getElement().innerHTML=html; m._html=html; } return m; }
   const el=document.createElement('div'); el.className='mkw'; el.innerHTML=html; if(fn) el.addEventListener('click',e=>{ e.stopPropagation(); fn(); }); m=new maplibregl.Marker({element:el,anchor}).setLngLat(ll).addTo(map); m._html=html; markers[id]=m; return m; }
  function rm(id){ if(markers[id]){ markers[id].remove(); delete markers[id]; } }
+ function setAmbient(dark,wx){ const k=dark.toFixed(2)+wx; if(!amb||k===ambKey) return; ambKey=k; amb.style.opacity=(dark*.62).toFixed(3); wxl.className='wxl wx-'+wx; }
  function sync(h){
-  if(!map||!G.S) return; const S=G.S, keep=new Set();
-  for(const s of S.stations){ const id='s'+s.id; keep.add(id); const org=STATION_TYPES[s.type].org; mk(id,s.ll,`<div class="stn c-${org}${s.type==='kh'?' hosp':''}" title="${esc(s.name)}">${ic(ST_ICON[s.type]||'home',16)}</div>`,()=>h.station(s.id)); }
-  for(const x of S.hospitals.filter(x=>!x.own)){ const id='h'+x.id; keep.add(id); mk(id,x.ll,`<div class="stn hosp pub" title="${esc(x.name)}">${ic('hosp',16)}</div>`,()=>h.hospital(x.id)); }
-  for(const m of S.missions){ const id='m'+m.id; keep.add(id); const cls=(m.explored?'c-'+m.org:'unk')+(m.fresh?' new':'')+(m.done?' done':'')+(m.work?' work':'');
-   mk(id,m.ll,`<div class="pin ${cls}" title="${esc(m.explored?m.name:'Unklare Lage')}">${DROP}<span class="g">${ic(m.explored?ORG_ICON[m.org]:'warn',17)}</span></div>`,()=>h.mission(m.id),'bottom'); }
-  for(const v of S.vehicles){ if(v.fms===2||v.fms===6) continue; const id='v'+v.id; keep.add(id); const org=G.VT[v.type].org;
-   mk(id,v.ll,`<div class="unit c-${org} f${v.fms}b" title="${esc(v.call)}">${esc(v.name.length>12?v.type:v.name)}</div>`,()=>h.vehicle(v.id)); }
+  if(!map||!G.S) return; const S=G.S, keep=new Set(), F=S.settings.filter||{}, on=o=>F[o]!==false;
+  if(F.stn!==false) for(const s of S.stations){ const t=STATION_TYPES[s.type], org=t.org; if(!on(org)) continue; const id='s'+s.id; keep.add(id);
+   const badge=t.max>1?`<span class="lvb${s.lvl>=t.max?' max':''}">${s.lvl}</span>`:'';
+   mk(id,s.ll,`<div class="stn c-${org}${s.type==='kh'?' hosp':''}${t.sandbox?' sup':''}" title="${esc(s.name)} · Stufe ${s.lvl}/${t.max}">${ic(ST_ICON[s.type]||'home',16)}${badge}</div>`,()=>h.station(s.id)); }
+  if(F.hosp!==false) for(const x of S.hospitals.filter(x=>!x.own)){ const id='h'+x.id; keep.add(id); mk(id,x.ll,`<div class="stn hosp pub" title="${esc(x.name)}">${ic('hosp',16)}</div>`,()=>h.hospital(x.id)); }
+  if(F.mis!==false) for(const m of S.missions){ if(F.open&&m.done) continue; if(m.explored&&!on(m.org)) continue; const id='m'+m.id; keep.add(id); const cls=(m.explored?'c-'+m.org:'unk')+(m.fresh?' new':'')+(m.done?' done':'')+(m.work?' work':'')+(m.big?' big':'')+(m.wl&&!m.done?' worse':'')+(m.failed?' failed':'');
+   const el=mk(id,m.ll,`<div class="pin ${cls}" title="${esc(m.explored?m.name:'Unklare Lage')}">${DROP}<span class="g">${ic(m.explored?ORG_ICON[m.org]:'warn',17)}</span>${m.wl&&!m.done?`<span class="wl">${'!'.repeat(m.wl)}</span>`:''}</div>`,()=>h.mission(m.id),'bottom');
+   if(el&&!seen.has(m.id)){ seen.add(m.id); if(!m.done&&G.S.clock-m.t0<3*G.MIN){ const w=el.getElement(); w.classList.add('pop'); setTimeout(()=>w.classList.remove('pop'),900); } } }
+  const blue=S.settings.blue!==false;
+  if(F.veh!==false) for(const v of S.vehicles){ if(v.fms===2||v.fms===6) continue; const org=G.VT[v.type].org; if(!on(org)) continue; const id='v'+v.id; keep.add(id);
+   mk(id,v.ll,`<div class="unit c-${org} f${v.fms}b${blue&&G.sig(v)?' sig':''}${v.ext?' nb':''}" title="${esc(v.call)}">${esc(v.name.length>12?v.type:v.name)}</div>`,()=>h.vehicle(v.id)); }
   for(const id of Object.keys(markers)) if(!keep.has(id)) rm(id);
  }
- function clear(){ for(const id of Object.keys(markers)) rm(id); }
- return {init,onReady,flyTo,ease,startOrbit,stopOrbit,setCenter,sync,clear,pickPoint,cancelPick,apply3d,get map(){return map},get fallback(){return fallback}};
+ function clear(){ for(const id of Object.keys(markers)) rm(id); seen=new Set(); ambKey=''; }
+ return {init,onReady,setAmbient,flyTo,ease,startOrbit,stopOrbit,setCenter,sync,clear,pickPoint,cancelPick,apply3d,get map(){return map},get fallback(){return fallback}};
 })();

@@ -7,7 +7,7 @@ android {
     minSdk 24
     targetSdk 34
     versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
-    versionName "0.4." + (System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+    versionName "0.5." + (System.getenv('GITHUB_RUN_NUMBER') ?: '1')
   }
   signingConfigs {
     fixed { storeFile file('../leitstelle.keystore'); storePassword System.getenv('KEYSTORE_PASSWORD'); keyAlias 'leitstelle'; keyPassword System.getenv('KEYSTORE_PASSWORD') }

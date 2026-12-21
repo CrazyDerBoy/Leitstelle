@@ -115,9 +115,17 @@ const STATION_TYPES = {
 const HOSTS = {fw:['ff','bf','flfw'],rd:['rw','lrs'],pol:['pw','bepo','sek','phs','wsp']};
 const GROUP_HOST = {'Luftrettung':['lrs'],'Luft':['phs'],'Wasserschutz':['wsp'],'Flughafen':['flfw'],'Bereitschaftspolizei':['bepo'],'SEK':['sek'],'MEK':['sek']};
 
+/* Super-Wachen: nur im Sandkasten, enthalten alles ihres Bereichs */
+for(const [org,name] of [['fw','Super-Feuerwache'],['rd','Super-Rettungswache'],['pol','Super-Polizeiwache']]){
+ const ext=[...new Set(Object.values(STATION_TYPES).filter(t=>t.org===org&&t.slots).flatMap(t=>t.ext.map(e=>e[0])))].map(n=>[n,0]);
+ STATION_TYPES['super'+org]={org,name,price:0,max:1,slots:150,staff:600,delay:0,ext,desc:'Nur im Sandkasten: alle Fahrzeuge, alle Erweiterungen, voll ausgebildetes Personal',sandbox:true};
+ HOSTS[org].push('super'+org);
+}
+for(const g of Object.keys(GROUP_HOST)){ const v=VEHICLES.find(x=>x[3]===g); if(v) GROUP_HOST[g].push('super'+v[2]); }
+
 /* Lehrgänge: Name, Org, Dauer (Spielminuten), Kosten, Voraussetzung */
 const COURSES = [
- ['Grundausbildung','fw',0,0,''],['Maschinist','fw',30,3000,'Grundausbildung'],['Atemschutz','fw',30,2500,'Grundausbildung'],['Gruppenführer','fw',60,6000,'Maschinist'],['Zugführer','fw',90,9000,'Gruppenführer'],
+ ['Grundausbildung','fw',0,0,''],['Maschinist','fw',30,3000,'Grundausbildung'],['Atemschutz','fw',30,2500,'Grundausbildung'],['Truppführer','fw',40,4000,'Grundausbildung'],['Gruppenführer','fw',60,6000,'Truppführer'],['Zugführer','fw',90,9000,'Gruppenführer'],
  ['ELW 2','fw',60,6000,'Zugführer'],['GW-Gefahrgut','fw',60,7000,'Atemschutz'],['ABC-Erkundung','fw',60,7000,'Atemschutz'],['Dekon-P','fw',45,5000,'Atemschutz'],['Höhenrettung','fw',90,9000,'Atemschutz'],['Wasserrettung','fw',60,6000,'Grundausbildung'],
  ['Rettungssanitäter','rd',0,0,''],['Notfallsanitäter','rd',120,12000,'Rettungssanitäter'],['Notarzt','rd',120,20000,''],['LNA','rd',60,10000,'Notarzt'],['OrgL','rd',60,8000,'Notfallsanitäter'],
  ['Polizeivollzug','pol',0,0,''],['Diensthundeführer','pol',90,9000,'Polizeivollzug'],['Kriminalpolizei','pol',90,8000,'Polizeivollzug'],['Reiterstaffel','pol',90,9000,'Polizeivollzug'],['Zugführer Polizei','pol',60,7000,'Polizeivollzug'],
@@ -139,11 +147,16 @@ const CALL_PREFIX = {fw:'Florian',rd:'Rotkreuz',pol:'Polizei'};
 
 /* Startstädte (Koordinaten Stadtmitte) */
 const CITIES = [
- ['Berlin',13.4050,52.5200],['Hamburg',9.9937,53.5511],['München',11.5820,48.1351],['Köln',6.9603,50.9375],['Frankfurt am Main',8.6821,50.1109],['Stuttgart',9.1829,48.7758],['Düsseldorf',6.7735,51.2277],['Leipzig',12.3731,51.3397],
- ['Dortmund',7.4653,51.5136],['Essen',7.0116,51.4556],['Bremen',8.8017,53.0793],['Dresden',13.7373,51.0504],['Hannover',9.7320,52.3759],['Nürnberg',11.0767,49.4521],['Duisburg',6.7623,51.4344],['Bochum',7.2162,51.4818],
- ['Wuppertal',7.1508,51.2562],['Bielefeld',8.5325,52.0302],['Bonn',7.0982,50.7374],['Münster',7.6261,51.9607],['Mannheim',8.4660,49.4875],['Karlsruhe',8.4037,49.0069],['Augsburg',10.8978,48.3705],['Wiesbaden',8.2398,50.0782],
- ['Mönchengladbach',6.4428,51.1805],['Kiel',10.1228,54.3233],['Aachen',6.0839,50.7753],['Magdeburg',11.6276,52.1205],['Freiburg im Breisgau',7.8421,47.9990],['Lübeck',10.6866,53.8655],['Erfurt',11.0299,50.9848],['Rostock',12.0991,54.0924],
- ['Mainz',8.2473,49.9929],['Kassel',9.4797,51.3127],['Saarbrücken',6.9969,49.2402],['Potsdam',13.0645,52.3906],['Würzburg',9.9534,49.7913],['Regensburg',12.1016,49.0134],['Osnabrück',8.0472,52.2799],['Göttingen',9.9158,51.5413]
+ ['Berlin',13.4050,52.5200,'BE'],['Hamburg',9.9937,53.5511,'HH'],['München',11.5820,48.1351,'BY'],['Köln',6.9603,50.9375,'NW'],['Frankfurt am Main',8.6821,50.1109,'HE'],['Stuttgart',9.1829,48.7758,'BW'],['Düsseldorf',6.7735,51.2277,'NW'],['Leipzig',12.3731,51.3397,'SN'],
+ ['Dortmund',7.4653,51.5136,'NW'],['Essen',7.0116,51.4556,'NW'],['Bremen',8.8017,53.0793,'HB'],['Dresden',13.7373,51.0504,'SN'],['Hannover',9.7320,52.3759,'NI'],['Nürnberg',11.0767,49.4521,'BY'],['Duisburg',6.7623,51.4344,'NW'],['Bochum',7.2162,51.4818,'NW'],
+ ['Wuppertal',7.1508,51.2562,'NW'],['Bielefeld',8.5325,52.0302,'NW'],['Bonn',7.0982,50.7374,'NW'],['Münster',7.6261,51.9607,'NW'],['Mannheim',8.4660,49.4875,'BW'],['Karlsruhe',8.4037,49.0069,'BW'],['Augsburg',10.8978,48.3705,'BY'],['Wiesbaden',8.2398,50.0782,'HE'],
+ ['Mönchengladbach',6.4428,51.1805,'NW'],['Kiel',10.1228,54.3233,'SH'],['Aachen',6.0839,50.7753,'NW'],['Magdeburg',11.6276,52.1205,'ST'],['Freiburg im Breisgau',7.8421,47.9990,'BW'],['Lübeck',10.6866,53.8655,'SH'],['Erfurt',11.0299,50.9848,'TH'],['Rostock',12.0991,54.0924,'MV'],
+ ['Mainz',8.2473,49.9929,'RP'],['Kassel',9.4797,51.3127,'HE'],['Saarbrücken',6.9969,49.2402,'SL'],['Potsdam',13.0645,52.3906,'BB'],['Würzburg',9.9534,49.7913,'BY'],['Regensburg',12.1016,49.0134,'BY'],['Osnabrück',8.0472,52.2799,'NI'],['Göttingen',9.9158,51.5413,'NI'],
+ ['Schwerin',11.4074,53.6355,'MV'],['Neubrandenburg',13.2617,53.5578,'MV'],['Cottbus',14.3348,51.7563,'BB'],['Frankfurt (Oder)',14.5506,52.3471,'BB'],['Halle (Saale)',11.9696,51.4825,'ST'],['Dessau-Roßlau',12.2421,51.8325,'ST'],
+ ['Chemnitz',12.9214,50.8278,'SN'],['Görlitz',14.9866,51.1555,'SN'],['Jena',11.5892,50.9271,'TH'],['Suhl',10.6930,50.6091,'TH'],['Trier',6.6415,49.7490,'RP'],['Koblenz',7.5886,50.3569,'RP'],['Kaiserslautern',7.7689,49.4447,'RP'],
+ ['Flensburg',9.4370,54.7836,'SH'],['Neumünster',9.9845,54.0739,'SH'],['Oldenburg',8.2146,53.1435,'NI'],['Lüneburg',10.4115,53.2464,'NI'],['Braunschweig',10.5268,52.2689,'NI'],['Ulm',9.9937,48.4011,'BW'],['Heilbronn',9.2109,49.1427,'BW'],
+ ['Passau',13.4319,48.5665,'BY'],['Bayreuth',11.5763,49.9456,'BY'],['Ingolstadt',11.4250,48.7665,'BY'],['Fulda',9.6753,50.5558,'HE'],['Darmstadt',8.6512,49.8728,'HE'],['Gießen',8.6784,50.5841,'HE'],
+ ['Siegen',8.0230,50.8748,'NW'],['Paderborn',8.7575,51.7189,'NW'],['Neunkirchen (Saar)',7.1797,49.3481,'SL'],['Bremerhaven',8.5809,53.5396,'HB'],['Wittenberge',11.7525,52.9955,'BB'],['Stendal',11.8584,52.6060,'ST']
 ];
 
 /* Namen für Bewerber und Straßen (Kartenvorschau ohne Internet) */

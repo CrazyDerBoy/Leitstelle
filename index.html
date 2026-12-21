@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Leitstelle – UI</title>
-<meta name="claude:search" content="Browser-Leitstellenspiel: Hauptmenü mit Spielständen, eigene Leitstelle in einer deutschen Stadt auf einer 3D-Karte, Wachen bauen und ausbauen, 80 echte Fahrzeugtypen von Feuerwehr, Rettungsdienst und Polizei kaufen und benennen, Personal einstellen, ausbilden und umbenennen, 500 Einsätze mit Notruf, Erkundung, Funk und FMS-Status. Nüchterner, moderner Look. Ähnlich wie Leitstellenspiel oder RescueOperator.">
+<meta name="claude:search" content="Browser-Leitstellenspiel: Hauptmenü mit Spielständen, eigene Leitstelle in einer deutschen Stadt auf einer 3D-Karte, Wachen bauen und ausbauen, 80 echte Fahrzeugtypen von Feuerwehr, Rettungsdienst und Polizei kaufen und benennen, Personal einstellen, ausbilden und umbenennen, über 500 Einsätze mit Erkundung, Funk und FMS-Status, Großlagen, Wetter, Tag und Nacht, Veranstaltungskalender und echte Dienstgrade je Bundesland. Nüchterner, moderner Look. Ähnlich wie Leitstellenspiel oder RescueOperator.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
@@ -75,9 +75,9 @@ body.placing #placeBar{display:flex}
   <div class="logo"><span class="mark"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/></svg></span></div>
   <span class="live"><i></i>Feuerwehr · Rettungsdienst · Polizei</span>
   <h1>LEITSTELLE</h1>
-  <p class="tag">Baue deine eigene Leitstelle in deiner Stadt. Nimm Notrufe an, alarmiere die richtigen Kräfte und bring Ordnung in deinen Leitstellenkreis.</p>
+  <p class="tag">Baue deine eigene Leitstelle in deiner Stadt. Einsätze laufen direkt auf deiner Karte auf. Alarmiere die richtigen Kräfte, steig vom Disponenten zum Leiter der Leitstelle auf und behalte Wetter, Nacht und Großlagen im Griff.</p>
   <div class="mb" id="menuBtns"></div>
-  <div class="ver">Norvex Studios · Version 0.4 · Einzelspieler</div>
+  <div class="ver">Norvex Studios · Version 0.5 · Einzelspieler</div>
 </section>
 
 <style>
@@ -108,7 +108,8 @@ body:not(.ingame) #top,body:not(.ingame) #side{display:none}
   <div id="bar">
     <div><span class="ico" style="background:#14532d;color:#4ade80" id="icoCash"></span><span><small>Kontostand</small><b id="hCash"></b></span></div>
     <div class="hs"><span class="ico" style="background:#450a0a;color:#f87171" id="icoCost"></span><span><small>Tageskosten</small><b id="hCost"></b></span></div>
-    <div><span class="ico" style="background:#422006;color:#facc15" id="icoLvl"></span><span><small id="hLvlL">Level</small><b id="hLvl"></b></span><i class="xp" id="hXp"></i></div>
+    <div><button id="hRank" style="display:flex;align-items:center;gap:8px;text-align:left" aria-label="Dienstgrad und Level"><span class="ico" style="background:#422006;color:#facc15" id="icoLvl"></span><span><small id="hLvlL">Level</small><b id="hLvl"></b></span></button><i class="xp" id="hXp"></i></div>
+    <div><button id="hWx" class="wxb" aria-label="Wetter und Kalender"><span id="hWxI"></span><span class="wxt"><small id="hWxN">Wetter</small><b id="hWxT"></b></span></button></div>
     <div><button id="hSpeed" aria-label="Spielgeschwindigkeit"><small id="hDay">Tag 1</small><b id="hClock">08:00</b></button></div>
   </div>
 </header>
@@ -207,13 +208,6 @@ button.row:hover{background:var(--s1)}
 <style>
 #toast{position:fixed;z-index:200;left:50%;top:calc(64px + var(--sat));transform:translate(-50%,-12px);background:#18181b;color:#fff;font-weight:600;font-size:14px;padding:9px 14px;border-radius:10px;opacity:0;pointer-events:none;transition:.2s;max-width:90vw;border:1px solid var(--gl);text-align:center}
 #toast.on{opacity:1;transform:translate(-50%,0)}
-#call{position:fixed;z-index:50;left:50%;top:calc(64px + var(--sat));transform:translate(-50%,-200%);width:min(420px,calc(100vw - 24px));background:#fff;border-radius:14px;box-shadow:0 12px 30px rgba(0,0,0,.45);padding:12px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;transition:transform .35s cubic-bezier(.2,1.1,.3,1);text-align:left;border:0}
-#call.on{transform:translate(-50%,0)}#call:not(.on){visibility:hidden;transition:transform .35s,visibility 0s .35s}
-#call .ph{width:42px;height:42px;border-radius:50%;background:#f3e8ff;color:#9333ea;display:grid;place-items:center;animation:ringph 1s infinite}
-#call small{display:block;font-size:12px;color:var(--mut);font-weight:600}
-#call b{display:block;font-size:15px}
-#call .go{height:36px;border-radius:9px;background:var(--ok);color:#fff;font-weight:700;font-size:13px;padding:0 12px;display:grid;place-items:center}
-@keyframes ringph{0%,100%{transform:rotate(0)}20%{transform:rotate(-12deg)}40%{transform:rotate(12deg)}60%{transform:rotate(-8deg)}}
 #dlg{position:fixed;inset:0;z-index:150;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center}
 #dlg.on{display:flex}
 #dlg .box{background:#fff;border-radius:18px 18px 0 0;width:min(560px,100%);max-height:90vh;overflow:auto;padding:18px 16px calc(18px + var(--sab))}
@@ -232,14 +226,74 @@ textarea.code{width:100%;height:120px;border-radius:9px;border:1px solid var(--l
 .big2 button[aria-pressed=true]{border-color:#18181b;background:var(--s1)}
 .big3{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 body:not(.sandbox) #side [data-v=sandbox]{display:none}
+/* Einsatz-Pop-up, Großlagen, Verschlimmerung */
+.mkw.pop .pin{animation:pop .75s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pop{0%{transform:translateY(-26px) scale(.2);opacity:0}60%{transform:translateY(2px) scale(1.12);opacity:1}100%{transform:none}}
+.pin.big{width:46px;height:58px}.pin.big svg.drop{width:46px;height:58px}.pin.big .g{top:11px}
+.pin.big::before{content:"";position:absolute;left:50%;top:22px;width:44px;height:44px;margin:-22px;border-radius:50%;background:var(--c);opacity:.35;animation:ring 1.2s ease-out infinite}
+.pin .wl{position:absolute;top:-6px;left:-6px;min-width:18px;height:18px;border-radius:9px;background:#facc15;color:#000;font:900 11px/18px Inter;text-align:center;padding:0 4px;border:2px solid #18181b}
+.pin.worse svg.drop path{animation:worse 1s infinite}
+@keyframes worse{50%{fill:#7f1d1d}}
+.pin.failed{opacity:.3;filter:grayscale(1)}
+/* Wachen-Ausbaustufe */
+.stn{position:relative}
+.stn .lvb{position:absolute;right:-7px;bottom:-7px;min-width:17px;height:17px;border-radius:9px;background:#fff;color:#18181b;font:800 10px/17px Inter;text-align:center;padding:0 3px;border:1.5px solid #18181b}
+.stn .lvb.max{background:#facc15}
+.stn.sup{background:linear-gradient(135deg,#18181b,#3f3f46);box-shadow:0 0 0 2px #facc15,0 3px 8px rgba(0,0,0,.5)}
+/* Sonderrechte: Blaulicht */
+.unit.sig{position:relative;padding-left:16px}
+.unit.sig::before,.unit.sig::after{content:"";position:absolute;top:-4px;width:7px;height:7px;border-radius:50%;background:#3b82f6;box-shadow:0 0 8px 3px rgba(59,130,246,.9)}
+.unit.sig::before{left:4px;animation:bl1 .5s steps(1) infinite}.unit.sig::after{left:auto;right:4px;animation:bl1 .5s steps(1) infinite reverse}
+@keyframes bl1{50%{opacity:.1;box-shadow:none}}
+.unit.nb{border-left-style:dashed;background:#f4f4f5}
+/* Tag/Nacht und Wetter auf der Karte */
+.amb{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 40%,#0b1430 0%,#030614 80%);opacity:0;transition:opacity 2s;mix-blend-mode:multiply}
+.wxl{position:absolute;inset:0;pointer-events:none;transition:opacity 1.5s}
+.wx-regen,.wx-gewitter,.wx-sturm{background:repeating-linear-gradient(105deg,transparent 0 22px,rgba(180,200,230,.16) 22px 23px);background-size:120px 120px;animation:rain .45s linear infinite}
+.wx-sturm{background:repeating-linear-gradient(130deg,transparent 0 18px,rgba(200,210,230,.2) 18px 19px);animation-duration:.3s}
+.wx-gewitter::after{content:"";position:absolute;inset:0;background:#fff;opacity:0;animation:flash 7s infinite}
+@keyframes rain{to{background-position:-40px 120px}}
+@keyframes flash{0%,93%,97%,100%{opacity:0}94%,96%{opacity:.35}}
+.wx-schnee,.wx-glatt{background-image:radial-gradient(circle,rgba(255,255,255,.75) 1px,transparent 1.6px),radial-gradient(circle,rgba(255,255,255,.5) 1px,transparent 1.4px);background-size:60px 60px,90px 90px;animation:snow 6s linear infinite;box-shadow:inset 0 0 120px rgba(190,220,255,.25)}
+.wx-glatt{animation-duration:12s;box-shadow:inset 0 0 160px rgba(170,210,255,.35)}
+@keyframes snow{to{background-position:30px 60px,-20px 90px}}
+.wx-nebel{background:linear-gradient(180deg,rgba(200,200,210,.38),rgba(200,200,210,.22))}
+.wx-hitze{background:radial-gradient(ellipse at 50% 0%,rgba(255,170,60,.18),transparent 70%)}
+/* HUD-Wetter */
+#bar .wxb{display:flex;align-items:center;gap:6px}
+#bar .wxb svg.i{width:18px;height:18px}
+@media(max-width:560px){#bar .wxt{display:none}}
+#side .sq .dotf{position:absolute;top:-3px;right:-3px;width:10px;height:10px;border-radius:50%;background:#facc15;border:2px solid #18181b;display:none}
+#side .sq.fon .dotf{display:block}
+/* Diagramme, Dienstgrade */
+.chart{width:100%;height:auto;display:block;overflow:visible}
+.chart text{font:500 11px Inter;fill:#71717a}
+.chart .gl{stroke:#e4e4e7;stroke-width:1}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:#3f3f46;margin:6px 0 2px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+#tip{position:fixed;z-index:210;pointer-events:none;background:#18181b;color:#fff;font:600 12px/1.35 Inter;padding:6px 9px;border-radius:8px;opacity:0;transition:opacity .1s;white-space:pre;max-width:260px}
+#tip.on{opacity:1}
+table.tb{width:100%;border-collapse:collapse;font-size:13px}table.tb th,table.tb td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}table.tb th:first-child,table.tb td:first-child{text-align:left}table.tb th{color:var(--mut);font-weight:600}
+.rk{display:flex;gap:12px;align-items:center}
+.rk .badge{width:52px;height:52px;border-radius:14px;background:#18181b;color:#facc15;display:grid;place-items:center;flex:none}
+.rk .badge svg.i{width:28px;height:28px}
+.ladder{list-style:none;margin:0;padding:0}
+.ladder li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.ladder li.on{font-weight:800}.ladder li.on span:first-child{color:var(--red)}
+.ladder li.past{color:var(--mut)}
+.evrow{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--line);align-items:start}
+.evrow .dd{background:var(--s1);border-radius:10px;text-align:center;padding:5px 0;font-weight:800;line-height:1.1}.evrow .dd small{display:block;font-size:11px;color:var(--mut);font-weight:600}
+.evrow.now .dd{background:var(--red);color:#fff}.evrow.now .dd small{color:#fecaca}
+
 .big2 b{display:block;font-size:15px}.big2 small{color:var(--mut);font-size:12px}
 </style>
-<button id="call" aria-live="assertive"></button>
 <div id="toast" role="status"></div>
+<div id="tip" role="tooltip"></div>
 <div id="dlg" role="dialog" aria-modal="true"><div class="box" id="dlgBox"></div></div>
 
 <script src="js/icons.js"></script>
 <script src="js/data.js"></script>
+<script src="js/ranks.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/map.js"></script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
