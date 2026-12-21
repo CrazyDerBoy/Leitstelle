@@ -265,6 +265,24 @@ body:not(.sandbox) #side [data-v=sandbox]{display:none}
 @media(max-width:560px){#bar .wxt{display:none}}
 #side .sq .dotf{position:absolute;top:-3px;right:-3px;width:10px;height:10px;border-radius:50%;background:#facc15;border:2px solid #18181b;display:none}
 #side .sq.fon .dotf{display:block}
+
+/* Einsatzstelle: Rauch und Feuer, Größe nach Stichwort */
+.pin.lv3{transform:scale(1.08)}.pin.lv4{transform:scale(1.16)}.pin.lv5{transform:scale(1.24)}.pin{transform-origin:50% 100%}
+.mkw{--sm:1}
+.smk{position:absolute;left:50%;bottom:34px;width:0;height:0;pointer-events:none;opacity:var(--sm);transition:opacity 1s}
+.smk i{position:absolute;left:-9px;bottom:0;width:18px;height:18px;border-radius:50%;background:radial-gradient(circle,rgba(120,120,128,.85),rgba(70,70,78,.0) 70%);animation:smoke 3.2s linear infinite}
+.smk i:nth-child(2){animation-delay:.8s}.smk i:nth-child(3){animation-delay:1.6s}.smk i:nth-child(4){animation-delay:2.4s}
+.smk.s3 i{width:26px;height:26px;left:-13px}.smk.s4 i,.smk.s5 i{width:36px;height:36px;left:-18px;animation-duration:3.8s}
+@keyframes smoke{0%{transform:translate(0,0) scale(.5);opacity:0}15%{opacity:.9}100%{transform:translate(14px,-70px) scale(2.4);opacity:0}}
+.smk.s4 i{animation-name:smokeB}.smk.s5 i{animation-name:smokeB}
+@keyframes smokeB{0%{transform:translate(0,0) scale(.6);opacity:0}15%{opacity:.95}100%{transform:translate(24px,-110px) scale(3.2);opacity:0}}
+.flm{position:absolute;left:50%;bottom:-6px;width:30px;height:12px;margin-left:-15px;border-radius:50%;background:radial-gradient(ellipse,rgba(255,140,0,.9),rgba(255,60,0,0) 70%);opacity:var(--sm);animation:flm .35s ease-in-out infinite alternate;pointer-events:none}
+.flm.s4,.flm.s5{width:48px;margin-left:-24px;height:16px}
+@keyframes flm{to{transform:scaleX(1.25);filter:brightness(1.3)}}
+/* Bewertung, Vorgehen */
+.stars{color:#f59e0b;letter-spacing:1px;font-size:13px;white-space:nowrap}.stars i{font-style:normal;color:#d4d4d8}.stars.big{font-size:18px;margin-left:6px;vertical-align:-1px}
+.rate{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;margin-top:10px;font-size:14px}.rate .prog{grid-column:1/-1}
+.row.tac{align-items:start}.row.tac.on{border-color:var(--red);background:#fef2f2}.row.tac[disabled]{opacity:.55}
 /* Diagramme, Dienstgrade */
 .chart{width:100%;height:auto;display:block;overflow:visible}
 .chart text{font:500 11px Inter;fill:#71717a}
