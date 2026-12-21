@@ -112,7 +112,7 @@ function settingsDlg(fromMenu){
 
 /* ---------- Spielstart ---------- */
 let raf=null;
-let poiTry=0; function poiLoad(force){ if(!S()||!G.online) return; G.loadPoi(force).then(ok=>{ if(ok&&S().poi&&S().poi.list.length&&!S().poiToast){ S().poiToast=1; toast(`${S().poi.list.length} echte Orte aus OpenStreetMap geladen`); } if(!ok&&poiTry++<2) setTimeout(()=>poiLoad(force),20000); }); }
+let poiTry=0, pkR=0; function poiLoad(force){ if(!S()||!G.online) return; G.loadPoi(force).then(ok=>{ if(ok&&S().poi&&S().poi.list.length&&!S().poiToast){ S().poiToast=1; toast(`${S().poi.list.length} echte Orte aus OpenStreetMap geladen`); } if(!ok&&poiTry++<2) setTimeout(()=>poiLoad(force),20000); }); }
 function enterGame(isNew){
  document.body.classList.add('ingame'); $('menu').classList.add('hide'); M.stopOrbit(); M.clear(); view='karte'; render();
  const s=S(); const c=s.stations[0]?s.stations[0].ll:s.city.ll; M.setCenter(s.city.ll); setTimeout(()=>M.flyTo(c,s.stations.length?14.6:13.2),80);
@@ -164,7 +164,43 @@ function badges(){ const s=S(); if(!s) return; $('b-einsaetze').textContent=s.mi
 
 /* ---------- Ansichten ---------- */
 let view='karte',cur=null,tab='',filt='alle',q='',buyType=null,mods=new Set(),buySt=null;const sel=new Set(),selP=new Set();
-const H={mission:id=>open('einsatz',id),station:id=>open('wache',id),vehicle:id=>open('fahrzeug',id),hospital:id=>open('klinik',id)};
+/* Kurzinfo beim Antippen auf der Karte: erst eine kleine Karte, das ganze Fenster nur auf Wunsch */
+let pk=null;
+const H={mission:id=>peek('m',id),station:id=>peek('s',id),vehicle:id=>peek('v',id),hospital:id=>peek('h',id),empty:()=>closePeek()}; window.UIH=H;
+function closePeek(){ pk=null; $('peek').classList.remove('on'); }
+function peek(k,id){ if(view!=='karte'){ ({m:()=>open('einsatz',id),s:()=>open('wache',id),v:()=>open('fahrzeug',id),h:()=>open('klinik',id)})[k](); return; } pk={k,id}; renderPeek(); $('peek').classList.add('on'); }
+function renderPeek(){ if(!pk||!S()) return; const s=S(), k=pk.k, id=pk.id; let h='';
+ const B=(act,ico,t,cls='ghost',extra='')=>`<button class="btn ${cls} sm" data-pk="${act}" ${extra}>${ic(ico,15)}${t}</button>`;
+ if(k==='m'){ const m=G.mission(id); if(!m){ closePeek(); return; } const a=!m.done&&G.aao(m), e=escLeft(m), need=Object.entries(m.need).map(([r,n])=>n+'× '+ROLES[r][0]).join(', ');
+  const st=m.failed?'Von der Nachbarleitstelle übernommen':m.done?(m.rating?'Erledigt · '+'★'.repeat(m.rating.stars):'Erledigt'):m.work?'Maßnahmen laufen':m.sent.length?m.sent.length+(m.sent.length>1?' Einheiten':' Einheit')+' alarmiert':e?(e.fail?'Übernahme in '+e.min+' min':'Verschlimmert sich in '+e.min+' min'):'Neu';
+  h=`<div class="pkh c-${m.org}"><span class="tile">${ic(ORGI[m.org],18)}</span><span><b>${esc(m.name)}</b><br><span class="t2">${m.nr} · ${esc(m.kw)} · ${esc(m.addr)}</span></span></div>
+   <div class="t2" style="margin:8px 0 2px">${esc(st)}${m.patients.length?' · '+m.patients.length+' Patient'+(m.patients.length>1?'en':''):''}${m.pris?' · '+m.pris+' Tatverdächtige':''}</div><div class="t2 pkneed">${esc(need)}</div>
+   <div class="btns">${a&&a.ids.length?B('aao','bell',`AAO alarmieren · ${a.ids.length}`,'',''):''}${B('open','list','Einsatz öffnen')}</div>${a&&a.missing.length&&!m.sent.length?`<div class="t2" style="color:#b45309;margin-top:6px">Fehlt: ${a.missing.map(([r,n])=>n+'× '+ROLES[r][0]).join(', ')}</div>`:''}`; }
+ if(k==='v'){ const v=G.veh(id); if(!v){ closePeek(); return; } const vt=G.VT[v.type], m=v.mission&&G.mission(v.mission);
+  h=`<div class="pkh c-${vt.org}"><span class="tile">${ic('truck',18)}</span><span><b>${esc(v.call)}</b><br><span class="t2">${esc(v.type)}${v.ext?' · Nachbarleitstelle '+esc(v.nb):''}</span></span></div>
+   <div class="t2" style="margin:8px 0 2px"><span class="fms f${v.fms}" style="vertical-align:-6px">${v.fms}</span> ${G.FMS_T[v.fms]}${m?' · '+esc(m.name):''}${v.patrol?' · Streife '+esc(v.patrol.name):''}${v.post?' · verlegt':''}</div>
+   <div class="btns">${B('follow','target',M.following===v.id?'Folgen beenden':'Folgen')}${!v.ext?B('open','list','Fahrzeug öffnen'):''}${G.PATROL_TYPES.includes(v.type)&&!v.ext?(v.patrol?B('endpatrol','x','Streife beenden'):G.isFree(v)?B('patrol','radar','Auf Streife'):''):''}</div>`; }
+ if(k==='s'){ const x=G.st(id); if(!x){ closePeek(); return; } const t=G.stType(x), vs=s.vehicles.filter(v=>v.st===x.id), free=vs.filter(G.isFree).length;
+  h=`<div class="pkh c-${t.org}"><span class="tile">${ic('home',18)}</span><span><b>${esc(x.name)}</b><br><span class="t2">${esc(t.name)} · Stufe ${x.lvl}/${t.max}</span></span></div>
+   <div class="t2" style="margin:8px 0 2px">${vs.length} Fahrzeuge, davon ${free} frei · ${s.people.filter(p=>p.st===x.id).length} Personal${x.type==='ff'?' · '+G.ffAvail(x).here+' Ehrenamtliche erreichbar':''}</div><div class="btns">${B('open','list','Wache öffnen')}</div>`; }
+ if(k==='h'){ const x=s.hospitals.find(h=>h.id===id); if(!x){ closePeek(); return; } const full=x.dep.filter(d=>!G.bedFree(x,d));
+  h=`<div class="pkh"><span class="tile" style="background:#dc2626;color:#fff">${ic('hosp',18)}</span><span><b>${esc(x.name)}</b><br><span class="t2">${x.dep.length} Fachabteilungen</span></span></div><div class="t2" style="margin:8px 0 2px">${full.length?'Abgemeldet: '+full.map(esc).join(', '):'Alle Abteilungen nehmen auf'}</div><div class="btns">${B('open','list','Klinik öffnen')}</div>`; }
+ $('peek').innerHTML=`<button class="pkx" data-pk="x" aria-label="Schließen">${ic('x',16)}</button>`+h; }
+$('peek').addEventListener('click',async e=>{ const b=e.target.closest('[data-pk]'); if(!b||!pk) return; const a=b.dataset.pk, {k,id}=pk;
+ if(a==='x'){ closePeek(); return; }
+ if(a==='open'){ closePeek(); ({m:()=>open('einsatz',id),s:()=>open('wache',id),v:()=>open('fahrzeug',id),h:()=>open('klinik',id)})[k](); return; }
+ if(a==='aao'){ const m=G.mission(id), r=G.aao(m); const n=await G.alarm(m.id,r.ids); toast(n+' Einheiten alarmiert'); badges(); renderPeek(); M.sync(H); return; }
+ if(a==='follow'){ M.setFollow(M.following===id?null:id); renderPeek(); return; }
+ if(a==='patrol'){ patrolDlg(id); return; }
+ if(a==='endpatrol'){ await G.endPatrol(id); toast('Streife beendet'); renderPeek(); return; } });
+function patrolDlg(vid){ const v=G.veh(vid), hs=G.hotspots(); if(!hs.length){ toast('Keine Polizeiwache für Streifen'); return; }
+ dlg(`<h2>Auf Streife schicken</h2><p class="lead">${esc(v.call)} fährt im gewählten Gebiet Streife und bleibt dabei alarmierbar. Dort ist es bei Einsätzen schneller und es passiert etwas weniger.</p>${hs.map((h,i)=>`<button class="row c-pol" data-i="${i}"><span class="dot"></span><span><span class="t1">${esc(h.name)}</span><br><span class="t2">${esc(h.kind)}${h.n?' · '+h.n+' Einsätze zuletzt':''} · ${h.d.toFixed(1)} km von der Wache</span></span><span></span></button>`).join('')}<div style="margin-top:12px"><button class="btn ghost" id="pX" style="width:100%">Abbrechen</button></div>`);
+ $('pX').onclick=closeDlg; $('dlgBox').querySelectorAll('[data-i]').forEach(b=>b.onclick=async()=>{ closeDlg(); try{ await G.patrol(vid,hs[+b.dataset.i]); toast(v.call+' auf Streife: '+hs[+b.dataset.i].name); }catch(e){ toast(e.message); } renderPeek(); render(true); }); }
+/* Kameraknöpfe */
+let nextI=0;
+function nextMission(){ const s=S(); if(!s) return; const l=G.sortMissions(s.missions.filter(m=>!m.done),'prio'); if(!l.length){ toast('Kein offener Einsatz'); return; } const m=l[nextI++%l.length]; if(view!=='karte') go('karte'); M.flyTo(m.ll,15.4,{duration:900}); setTimeout(()=>peek('m',m.id),350); }
+$('cam').addEventListener('click',e=>{ const b=e.target.closest('[data-cam]'); if(!b||!S()) return; const c=b.dataset.cam;
+ if(c==='next') nextMission(); if(c==='stations'){ if(view!=='karte') go('karte'); M.fitStations(); } if(c==='north') M.north(); if(c==='unfollow'){ M.setFollow(null); renderPeek(); } });
 function go(v,id){ view=v; cur=id??null; filt='alle'; q=''; tab=''; sel.clear(); selP.clear(); render(true); }
 function open(v,id){ go(v,id); const S_=S(); const ll=v==='einsatz'?G.mission(id)?.ll:v==='wache'?G.st(id)?.ll:v==='fahrzeug'?G.veh(id)?.ll:v==='klinik'?S_.hospitals.find(h=>h.id===id)?.ll:null; if(ll) M.ease(ll,{zoom:15.6,pitch:60,padding:innerWidth>899?{left:470,top:60}:{bottom:innerHeight*.62,top:60}}); }
 const WIDE=['fuhrpark','personal','wachen','kauf','stats','sbpick'];
@@ -182,7 +218,7 @@ let lastR=0;
 function render(force){
  const nav={einsatz:'einsaetze',wache:'wachen',fahrzeug:'fuhrpark',kauf:'fuhrpark',person:'personal',klinik:'wachen',rang:'',sbpick:'sandbox'}[view]??view;
  document.querySelectorAll('#side .sq').forEach(b=>b.setAttribute('aria-current',b.dataset.v===nav));
- $('sheet').classList.toggle('closed',view==='karte'); $('sheet').classList.toggle('wide',WIDE.includes(view)); M.setCover(view==='abdeckung'&&S()?(covOrg||S().settings.cover||'rd'):null);
+ if(view!=='karte') closePeek(); $('sheet').classList.toggle('closed',view==='karte'); $('sheet').classList.toggle('wide',WIDE.includes(view)); M.setCover(view==='abdeckung'&&S()?(covOrg||S().settings.cover||'rd'):null);
  if(view==='karte'||!S()) return; const R=V[view]; if(!R) return;
  const sb=$('sBody'); if(!force&&sb.contains(document.activeElement)&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
  const key=view+cur+tab, same=sb.dataset.k===key, y=sb.scrollTop; $('sTools').innerHTML=''; $('sSub').textContent='';
@@ -283,10 +319,10 @@ V.kauf=()=>{ const s=S(),vt=G.VT[buyType]; if(!vt) return null; $('sTitle').text
  <div class="foot"><button class="btn" data-act="doBuy" ${err||s.cash<total?'disabled':''}>${ic('truck')}${s.cash<total?'Nicht genug Geld':'Fahrzeug kaufen'}</button></div>`; };
 V.fahrzeug=()=>{ const s=S(),v=G.veh(cur); if(!v) return null; const vt=G.VT[v.type],x=G.st(v.st); $('sTitle').innerHTML=esc(v.name)+edit('renV',v.id); $('sSub').textContent=vt.name;
  const crew=(v.crew||[]).map(G.person).filter(Boolean), iss=G.crewIssue(v), m=v.mission&&G.mission(v.mission);
- return `<div class="card c-${vt.org}"><div class="kv"><span>Funkrufname</span><span>${esc(v.call)} ${edit('renCall',v.id)}</span><span>Status</span><span><span class="fms f${v.fms}" style="vertical-align:-7px">${v.fms}</span> ${G.FMS_T[v.fms]}</span><span>Wache</span><span>${esc(x?.name)}</span>${v.post?`<span>Verlegt nach</span><span><b>${esc(G.st(v.post)?.name||'')}</b></span>`:''}<span>Höchstgeschwindigkeit</span><span>${vt.kmh} km/h</span><span>Besatzung</span><span>${vt.crewMin||'keine'}${vt.course?' · '+esc(vt.course):''}</span>${v.mods.length?`<span>Ausstattung</span><span>${v.mods.map(esc).join(', ')}</span>`:''}${m?`<span>Einsatz</span><span>${esc(m.explored?m.name:'Unklare Lage')}</span>`:''}</div>
+ return `<div class="card c-${vt.org}"><div class="kv"><span>Funkrufname</span><span>${esc(v.call)} ${edit('renCall',v.id)}</span><span>Status</span><span><span class="fms f${v.fms}" style="vertical-align:-7px">${v.fms}</span> ${G.FMS_T[v.fms]}</span><span>Wache</span><span>${esc(x?.name)}</span>${v.post?`<span>Verlegt nach</span><span><b>${esc(G.st(v.post)?.name||'')}</b></span>`:''}${v.patrol?`<span>Streife</span><span><b>${esc(v.patrol.name)}</b></span>`:''}<span>Höchstgeschwindigkeit</span><span>${vt.kmh} km/h</span><span>Besatzung</span><span>${vt.crewMin||'keine'}${vt.course?' · '+esc(vt.course):''}</span>${v.mods.length?`<span>Ausstattung</span><span>${v.mods.map(esc).join(', ')}</span>`:''}${m?`<span>Einsatz</span><span>${esc(m.explored?m.name:'Unklare Lage')}</span>`:''}</div>
  ${iss&&G.isFree(v)?`<div class="ft" style="color:#b45309">${esc(iss)}</div>`:''}</div>
  ${crew.length?`<h3 class="sec">Besatzung</h3>${crew.map(personRow).join('')}`:''}
- <div class="btns" style="margin-top:12px">${m?`<button class="btn" data-open="einsatz" data-id="${m.id}">Zum Einsatz</button>`:''}${v.fms===2?`<button class="btn ghost" data-act="fms6" data-id="${v.id}">Außer Dienst (6)</button>`:''}${v.fms===6?`<button class="btn green" data-act="fms2" data-id="${v.id}">Wieder einsatzbereit</button>`:''}${v.fms===2?`<button class="btn ghost" data-act="post" data-id="${v.id}">${ic('pin')}Standort verlegen</button>`:''}${v.post&&(v.fms===2||v.fms===1)?`<button class="btn ghost" data-act="unpost" data-id="${v.id}">${ic('back')}Zur Heimatwache</button>`:''}${(v.fms===2||v.fms===6)&&!v.post?`<button class="btn ghost" data-act="moveV" data-id="${v.id}">${ic('swap')}Fest an andere Wache</button><button class="btn ghost" data-act="sellV" data-id="${v.id}">${ic('trash')}Verkaufen</button>`:''}</div>`; };
+ <div class="btns" style="margin-top:12px">${m?`<button class="btn" data-open="einsatz" data-id="${m.id}">Zum Einsatz</button>`:''}${v.fms===2?`<button class="btn ghost" data-act="fms6" data-id="${v.id}">Außer Dienst (6)</button>`:''}${v.fms===6?`<button class="btn green" data-act="fms2" data-id="${v.id}">Wieder einsatzbereit</button>`:''}${G.PATROL_TYPES.includes(v.type)?(v.patrol?`<button class="btn ghost" data-act="endpatrol" data-id="${v.id}">${ic('x')}Streife beenden</button>`:G.isFree(v)?`<button class="btn ghost" data-act="patrol" data-id="${v.id}">${ic('radar')}Auf Streife</button>`:''):''}${v.fms===2&&!v.patrol?`<button class="btn ghost" data-act="post" data-id="${v.id}">${ic('pin')}Standort verlegen</button>`:''}${v.post&&(v.fms===2||v.fms===1)?`<button class="btn ghost" data-act="unpost" data-id="${v.id}">${ic('back')}Zur Heimatwache</button>`:''}${(v.fms===2||v.fms===6)&&!v.post?`<button class="btn ghost" data-act="moveV" data-id="${v.id}">${ic('swap')}Fest an andere Wache</button><button class="btn ghost" data-act="sellV" data-id="${v.id}">${ic('trash')}Verkaufen</button>`:''}</div>`; };
 
 function personRow(p){ const r=G.rankInfo(p); return `<button class="row c-${p.org}" data-open="person" data-id="${p.id}" style="align-items:start"><span class="dot" style="margin-top:6px"></span><span><span class="t1" style="font-size:14px">${esc(p.name)}</span><br><span class="t2"><b style="color:#3f3f46">${esc(r.title)}</b> · ${esc(G.st(p.st)?.name||'Ohne Wache')}${p.busy?' · im Einsatz':''}${p.training?' · im Lehrgang '+esc(p.training.course):''}</span><div class="ext" style="margin-top:6px">${p.courses.map(c=>`<span class="on">${esc(c)}</span>`).join('')}</div></span><span class="t2">${ic('back',14).replace('M15 5l-7 7 7 7','M9 5l7 7-7 7')}</span></button>`; }
 V.personal=()=>{ const s=S(); $('sTitle').textContent='Personal'; $('sSub').textContent=`${s.people.length} Einsatzkräfte · Gehälter ${eur(s.people.reduce((a,p)=>a+SALARY[p.org],0))} im Monat`;
@@ -415,6 +451,8 @@ $('sheet').addEventListener('click',async e=>{
  if(act==='post'){ const v=G.veh(id); const tg=s.stations.filter(x=>x.id!==(v.post||v.st)&&!['kh','sfw','srd','spol'].includes(x.type)&&!G.isSuper(x));
   dlg(`<h2>Standort verlegen</h2><p class="lead">${esc(v.call)} fährt mit Besatzung zu einer anderen Wache und wird von dort alarmiert, bis du es zurückholst. So deckst du Lücken ab.</p>${tg.map(h=>`<button class="row" data-h="${h.id}"><span class="dot" style="--c:var(--${STATION_TYPES[h.type].org})"></span><span><span class="t1">${esc(h.name)}</span><br><span class="t2">${G.km(v.ll,h.ll).toFixed(1)} km</span></span><span></span></button>`).join('')}<div style="margin-top:12px"><button class="btn ghost" id="mX" style="width:100%">Abbrechen</button></div>`);
   $('mX').onclick=closeDlg; $('dlgBox').querySelectorAll('[data-h]').forEach(b=>b.onclick=async()=>{ closeDlg(); try{ await G.relocate(id,b.dataset.h); toast(v.call+' fährt nach '+G.st(b.dataset.h).name); }catch(e){ toast(e.message); } render(true); }); return; }
+ if(act==='patrol'){ patrolDlg(id); return; }
+ if(act==='endpatrol'){ await G.endPatrol(id); toast('Streife beendet'); render(true); return; }
  if(act==='unpost'){ try{ await G.unpost(id); toast('Rückverlegung zur Heimatwache'); }catch(e){ toast(e.message); } render(true); return; }
  if(act==='sug'){ try{ await G.relocate(a.dataset.v,a.dataset.s); toast('Verlegung läuft'); }catch(e){ toast(e.message); } render(true); return; }
  if(act==='covOrg'){ covOrg=a.dataset.v; S().settings.cover=covOrg; G.save(); render(true); M.sync(H); return; }
@@ -476,7 +514,7 @@ $('sheet').addEventListener('input',e=>{ if(e.target.id==='q'){ q=e.target.value
 /* ---------- Ereignisse aus der Spiellogik ---------- */
 let syncAt=0;
 G.on((t,d)=>{
- if(t==='tick'){ const now=performance.now(); if(now-syncAt>250){ syncAt=now; M.sync(H); hud(); M.setAmbient(G.daylight().dark,S().weather.k); } if(['einsaetze','einsatz','funk','fahrzeug','wache','kalender','rang'].includes(view)&&now-lastR>1000) render(); if(view==='abdeckung'&&now-lastR>3000) render(); return; }
+ if(t==='tick'){ const now=performance.now(); if(now-syncAt>250){ syncAt=now; M.sync(H); hud(); M.setAmbient(G.daylight().dark,S().weather.k); } if(['einsaetze','einsatz','funk','fahrzeug','wache','kalender','rang'].includes(view)&&now-lastR>1000) render(); if(view==='abdeckung'&&now-lastR>3000) render(); if(pk&&now-pkR>1000){ pkR=now; renderPeek(); } return; }
  if(t==='mission:new'){ gong(d.big?'big':d.org); if(d.big) toast('Großlage: '+d.kw+' · '+d.addr); badges(); M.sync(H); return; }
  if(t==='mission:worse'){ gong('worse'); toast(`Einsatz ${d.m.nr}: Lage verschlimmert sich`); badges(); M.sync(H); return; }
  if(t==='mission:done'){ if(d.failed){ toast(`Einsatz ${d.m.nr} von der Nachbarleitstelle übernommen · ${eur(d.pay)}`); gong('worse'); } else { toast(`Einsatz abgeschlossen · ${'★'.repeat(d.rating?d.rating.stars:0)} · +${eur(d.pay)}`); gong('ok'); } badges(); M.sync(H); return; }

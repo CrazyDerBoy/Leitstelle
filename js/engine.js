@@ -164,10 +164,31 @@ const G = (() => {
    const loss=cv.cells.filter(c=>c.n===1&&km(v.ll,c.c)*1.35/sp*60<=cv.limit).length;
    for(const t of targets){ if(t.id===v.st||km(t.ll,v.ll)<1.5) continue; const gain=un.filter(c=>km(t.ll,c.c)*1.35/sp*60<=cv.limit).length; const sc=gain-loss; if(sc>0&&(!best||sc>best.sc)) best={v,t,sc,gain,loss}; } }
   return best&&{vid:best.v.id,call:best.v.call,type:best.v.type,from:st(best.v.st).name,to:best.t.name,sid:best.t.id,pct:Math.round(best.sc/cv.cells.length*100)}; }
- async function relocate(vid,sid){ const v=veh(vid), s=st(sid); if(!v||!s) return; if(v.fms!==2) throw new Error('Nur einsatzbereite Fahrzeuge auf der Wache'); if(v.post===sid||(!v.post&&v.st===sid)) throw new Error('Fahrzeug steht schon dort');
+ async function relocate(vid,sid){ const v=veh(vid), s=st(sid); if(!v||!s) return; if(v.patrol) throw new Error('Erst die Streife beenden'); if(v.fms!==2) throw new Error('Nur einsatzbereite Fahrzeuge auf der Wache'); if(v.post===sid||(!v.post&&v.st===sid)) throw new Error('Fahrzeug steht schon dort');
   if(!v.post){ const crew=crewFor(v); if(VT[v.type].crewMin&&!crew) throw new Error('Keine Besatzung frei'); (crew||[]).forEach(p=>p.busy=v.id); v.crew=(crew||[]).map(p=>p.id); }
   v.post=sid; v.fms=1; radio(v.call,VT[v.type].org,1,`Standortverlegung nach ${s.name}.`); await routeTo(v,s.ll,false); v.arriveFn='post'; emit('vehicles'); save(); }
  async function unpost(vid){ const v=veh(vid); if(!v||!v.post) return; if(v.fms!==2&&v.fms!==1) throw new Error('Erst nach dem Einsatz möglich'); v.post=null; v.fms=1; radio(v.call,VT[v.type].org,1,'Rückverlegung zur Heimatwache.'); await routeTo(v,st(v.st).ll,false); v.arriveFn='home'; emit('vehicles'); save(); }
+ /* ---------- Streifenfahrten ---------- */
+ const PATROL_TYPES=['FuStW','ZivKfz','Krad','DHuFüKw','VU-Dienst'];
+ function hotspots(){ const out=[], pol=S.stations.filter(s=>stType(s).org==='pol'&&HOSTS.pol.includes(s.type)); if(!pol.length) return out;
+  const near=ll=>Math.min(...pol.map(s=>km(s.ll,ll)));
+  // Brennpunkte aus den letzten Polizeieinsätzen (1-km-Raster, mindestens 3 Einsätze)
+  const cell={}; for(const h of S.polHist||[]){ const k=Math.round(h[0]*70)+':'+Math.round(h[1]*110); (cell[k]=cell[k]||[]).push(h); }
+  Object.values(cell).filter(a=>a.length>=3).sort((a,b)=>b.length-a.length).slice(0,4).forEach(a=>{ const ll=[a.reduce((x,h)=>x+h[0],0)/a.length,a.reduce((x,h)=>x+h[1],0)/a.length]; out.push({name:'Brennpunkt '+(a[a.length-1][2]||''),ll,kind:'Brennpunkt',n:a.length}); });
+  if(S.poi) for(const c of ['bahnhof','nacht','disko','einkauf','stadion']) S.poi.list.filter(p=>p[0]===c&&p[3]).slice(0,4).forEach(p=>out.push({name:poiLabel(p),ll:[p[1],p[2]],kind:POI_NAME[p[0]]}));
+  pol.forEach(s=>out.push({name:'Revier um '+s.name,ll:s.ll,kind:'Revier'}));
+  return out.filter(h=>near(h.ll)<10).map(h=>Object.assign(h,{d:near(h.ll)})).sort((a,b)=>(a.kind==='Brennpunkt'?-1:0)-(b.kind==='Brennpunkt'?-1:0)||a.d-b.d).slice(0,14); }
+ async function patrol(vid,spot){ const v=veh(vid); if(!v||!PATROL_TYPES.includes(v.type)) throw new Error('Nur Streifenfahrzeuge'); if(!isFree(v)) throw new Error('Fahrzeug ist nicht frei');
+  if(!(v.crew&&v.crew.length)){ const crew=crewFor(v); if(!crew) throw new Error('Keine Besatzung frei'); crew.forEach(p=>p.busy=v.id); v.crew=crew.map(p=>p.id); }
+  const pts=[]; for(let i=0;i<6;i++) pts.push(offset(spot.ll,rnd(.4,1.2),i*Math.PI/3+rnd(-.3,.3)));
+  v.patrol={name:spot.name,ll:spot.ll,pts,i:0}; v.fms=1; v.mission=null; radio(v.call,'pol',1,`Auf Streife: ${spot.name}.`); await routeTo(v,pts[0],false,.65); v.arriveFn='patrol'; emit('vehicles'); save(); }
+ async function endPatrol(vid){ const v=veh(vid); if(!v||!v.patrol) return; v.patrol=null; if(v.fms===1){ v.moving=false; v.path=null; goHome(v); } emit('vehicles'); save(); }
+ const patrolling = () => S.vehicles.filter(v=>v.patrol);
+ /* ---------- Absperrung bei Großlagen ---------- */
+ const cordonR = m => /Hochwasser|Chemie|Waldbrand|Gefahrstoff/.test(m.name)?600:/Amok|Flugzeug/.test(m.name)?500:350;
+ const cordons = () => S.missions.filter(m=>m.big&&!m.done).map(m=>({id:m.id,ll:m.ll,r:cordonR(m)}));
+ function insideKm(path){ const cs=cordons(); if(!cs.length||path.length<2) return 0; let inside=0;
+  for(let i=1;i<path.length;i++){ const a=path[i-1],b=path[i],d=km(a,b),n=Math.max(1,Math.ceil(d/.05)); for(let k=0;k<n;k++){ const t=(k+.5)/n, p=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]; if(cs.some(c=>km(c.ll,p)*1000<=c.r)) inside+=d/n; } } return inside; }
  function restPath(v){ if(!v.moving||!v.path) return null; const f=Math.min(1,(S.clock-v.t0)/v.dur), p=v.path; if(p.length<2) return [v.ll,p[p.length-1]]; const seg=[]; let tot=0; for(let i=1;i<p.length;i++){ const d=km(p[i-1],p[i]); seg.push(d); tot+=d; }
   let t=tot*f, i=0; for(;i<seg.length;i++){ if(t<=seg[i]) break; t-=seg[i]; } return [v.ll,...p.slice(i+1)]; }
 
@@ -325,7 +346,7 @@ const G = (() => {
   const crew=lead?[lead]:[]; for(const p of pool){ if(crew.length>=vt.crewMin) break; if(!crew.includes(p)) crew.push(p); } return crew.length>=min?crew:null; }
  function crewIssue(v){ if(!isFree(v)) return v.ext?'Einheit der Nachbarleitstelle':FMS_T[v.fms]; const vt=VT[v.type]; const ff=st(v.st)&&st(v.st).type==='ff';
   if(vt.req.startsWith('veh:')){ const c=S.vehicles.find(x=>x.st===v.st&&x.type===vt.req.slice(4)&&isFree(x)); if(!c) return vt.req.slice(4)+' nicht frei'; return crewFor(c)?'':'Keine Besatzung für '+c.type; }
-  if(v.post) return (v.crew&&v.crew.length)||!vt.crewMin?'':'Keine Besatzung';
+  if(v.post||v.patrol) return (v.crew&&v.crew.length)||!vt.crewMin?'':'Keine Besatzung';
   if(!crewFor(v)) return vt.course?'Besatzung mit „'+vt.course+'“ fehlt'+(ff?' (Ehrenamt nicht erreichbar)':''):ff?'Zu wenig Ehrenamtliche erreichbar':'Zu wenig Personal'; return ''; }
 
  /* ---------- Personal ---------- */
@@ -376,6 +397,8 @@ const G = (() => {
   m.esc=null; m.escDone=true;
   patientNeeds(m); if(m.pris) m.need.FUSTW=Math.max(m.need.FUSTW||0,Math.min(m.pris,4));
   if(m.big){ S.stats.big++; rollDay(); S.today.big++; radio('Leitstelle','ls',5,`Großlage: ${m.kw} ${m.name}, ${m.addr}. Vollalarm prüfen!`); }
+  if(m.org==='pol'&&!tid&&!force&&patrolling().some(v=>km(v.patrol.ll,m.ll)<1.4)&&Math.random()<.35) return null; // Streife beugt vor
+  if(m.org==='pol'){ S.polHist=S.polHist||[]; S.polHist.push([+m.ll[0].toFixed(4),+m.ll[1].toFixed(4),m.district||m.addr.split(',')[0]]); if(S.polHist.length>150) S.polHist.shift(); }
   S.missions.push(m); emit('mission:new',m); geocode(m); save(); return m;
  }
  const ESC_DESC={'Ausbreitung des Feuers, weitere Kräfte nachgefordert':'Das Feuer breitet sich aus, es werden mehr Kräfte gebraucht','Brand greift auf Nachbargebäude über':'Der Brand droht auf Nachbargebäude überzugreifen','Patient kritisch, Rettungshubschrauber nachgefordert':'Patient in kritischem Zustand, Rettungshubschrauber nötig','Spurensicherung angefordert':'Spurensicherung nötig','Suche ausgeweitet, Bereitschaftspolizei angefordert':'Großräumige Suche, Bereitschaftspolizei nötig','Täter flüchtig, Hubschrauber angefordert':'Täter flüchtig, Polizeihubschrauber nötig','Täter verschanzt, SEK angefordert':'Täter hat sich verschanzt, SEK nötig'};
@@ -414,7 +437,7 @@ const G = (() => {
   const m=mission(mid); if(!m||m.done) return 0; m.fresh=false; let n=0;
   for(const id of ids){ const v=veh(id); if(!v||!isFree(v)) continue; let carrier=null;
    const vt=VT[v.type]; if(vt.req.startsWith('veh:')){ carrier=S.vehicles.find(x=>x.st===v.st&&x.type===vt.req.slice(4)&&isFree(x)); if(!carrier) continue; }
-   const wasHome=v.fms===2&&!v.post; const crewV=carrier||v; const crew=crewV.post&&crewV.crew&&crewV.crew.length?crewV.crew.map(person).filter(Boolean):crewFor(crewV); if(crewV.type&&VT[crewV.type].crewMin&&!crew) continue;
+   const wasHome=v.fms===2&&!v.post&&!v.patrol; if(v.fms===1){ v.moving=false; v.path=null; v.arriveFn=null; } const crewV=carrier||v; const crew=(crewV.post||crewV.patrol)&&crewV.crew&&crewV.crew.length?crewV.crew.map(person).filter(Boolean):crewFor(crewV); if(crewV.type&&VT[crewV.type].crewMin&&!crew) continue;
    (crew||[]).forEach(p=>p.busy=crewV.id); crewV.crew=(crew||[]).map(p=>p.id);
    for(const x of carrier?[carrier,v]:[v]){ x.mission=m.id; if(!m.sent.includes(x.id)) m.sent.push(x.id); x.fms=3; }
    const s=st(v.st); let delay=(wasHome&&s&&stType(s).delay)?stType(s).delay*SPEED*1000*.6:0;
@@ -454,6 +477,7 @@ const G = (() => {
   else if(v.arriveFn==='cell'){ v.fms=8; const s=st(v.dest); radio(v.call,'pol',8,`Gefangene an ${s?s.name:''} übergeben.`); v.unloadAt=S.clock+4*MIN; }
   else if(v.arriveFn==='home'){ v.fms=2; v.ll=st(v.st)?st(v.st).ll.slice():v.ll; releaseCrew(v); v.mission=null; emit('vehicles'); }
   else if(v.arriveFn==='post'){ v.fms=2; const s=st(v.post); if(s) v.ll=s.ll.slice(); v.mission=null; radio(v.call,VT[v.type].org,2,`Einsatzbereit auf ${s?s.name:'Wache'} (verlegt).`); emit('vehicles'); }
+  else if(v.arriveFn==='patrol'){ if(v.patrol&&v.fms===1){ v.patrol.i=(v.patrol.i+1)%v.patrol.pts.length; routeTo(v,v.patrol.pts[v.patrol.i],false,.65).then(()=>{ if(v.patrol) v.arriveFn='patrol'; }); return; } }
   else if(v.arriveFn==='leave'){ S.vehicles=S.vehicles.filter(x=>x!==v); emit('vehicles'); return; }
   v.arriveFn=null; emit('vehicles');
  }
@@ -481,6 +505,7 @@ const G = (() => {
  async function toCell(vid,sid){ const v=veh(vid),s=st(sid); if(!v||!s) return; v.fms=7; v.dest=sid; S.radio.forEach(r=>{if(r.req==='cell:'+vid)r.req=null}); radio(v.call,'pol',7,`Transport der Festgenommenen zu ${s.name}.`); await routeTo(v,s.ll,false); v.arriveFn='cell'; emit('vehicles'); emit('radio'); save(); }
  async function goHome(v){ v.fms=1; v.patient=null; v.prisoners=0; v.pendingGo=false;
   if(v.ext){ radio(v.call,VT[v.type].org,1,`Einsatzbereit, Rückfahrt in den Bereich ${v.nb}.`); await routeTo(v,v.home,false); v.arriveFn='leave'; emit('vehicles'); return; }
+  if(v.patrol){ const pts=v.patrol.pts; let k=0; pts.forEach((p,i)=>{ if(km(v.ll,p)<km(v.ll,pts[k])) k=i; }); v.patrol.i=k; radio(v.call,'pol',1,`Einsatzbereit, Streife ${v.patrol.name} fortgesetzt.`); await routeTo(v,pts[k],false,.65); v.arriveFn='patrol'; emit('vehicles'); return; }
   if(v.post&&st(v.post)){ const p=st(v.post); radio(v.call,VT[v.type].org,1,`Einsatzbereit über Funk, Rückfahrt zum Standort ${p.name}.`); await routeTo(v,p.ll,false); v.arriveFn='post'; emit('vehicles'); return; }
   const s=st(v.st); radio(v.call,VT[v.type].org,1,'Einsatzbereit über Funk, Rückfahrt zur Wache.'); if(!s){ v.fms=2; releaseCrew(v); return; } await routeTo(v,s.ll,false); v.arriveFn='home'; emit('vehicles'); }
  function ackNachf(rid){ const r=S.radio.find(x=>x.id===rid); if(r) r.req=null; emit('radio'); }
@@ -489,7 +514,7 @@ const G = (() => {
 
  /* ---------- Sandkasten-Werkzeuge ---------- */
  function sbFinishAll(){ S.missions.filter(m=>!m.done).forEach(m=>{ if(!m.sent.length){ m.done=true; m.doneAt=S.clock; } else finish(m); }); emit('mission'); save(); }
- function sbRecallAll(){ S.vehicles=S.vehicles.filter(v=>!v.ext); S.vehicles.forEach(v=>{ const s=st(v.st); v.post=null; v.moving=false; v.path=null; v.pendingGo=false; v.unloadAt=null; v.patient=null; v.prisoners=0; v.arriveFn=null; v.mission=null; if(v.fms!==6) v.fms=2; if(s) v.ll=s.ll.slice(); releaseCrew(v); });
+ function sbRecallAll(){ S.vehicles=S.vehicles.filter(v=>!v.ext); S.vehicles.forEach(v=>{ const s=st(v.st); v.post=null; v.patrol=null; v.moving=false; v.path=null; v.pendingGo=false; v.unloadAt=null; v.patient=null; v.prisoners=0; v.arriveFn=null; v.mission=null; if(v.fms!==6) v.fms=2; if(s) v.ll=s.ll.slice(); releaseCrew(v); });
   S.missions.forEach(m=>{ if(!m.done){ m.sent=m.sent.filter(id=>veh(id)); m.sent=[]; m.work=null; m.idle=S.clock; } }); S.radio.forEach(r=>r.req=null); emit('vehicles'); save(); }
  function sbFillStaff(){ let n=0; for(const s of S.stations){ if(!stType(s).staff||isSuper(s)) continue; while(S.people.filter(p=>p.st===s.id).length<staffCap(s)){ hireNew(s,true); n++; } } emit('people'); save(); return n; }
  function sbAllCourses(){ const promos=[]; for(const p of S.people){ p.training=null; for(const c of COURSES) if(c[1]===p.org&&!p.courses.includes(c[0])) p.courses.push(c[0]); checkPromo(p,promos); } if(promos.length) emit('promoted',{list:promos}); emit('people'); save(); }
@@ -509,11 +534,13 @@ const G = (() => {
     const j=await r.json(); if(j.routes&&j.routes[0]){ const res={path:j.routes[0].geometry.coordinates,km:j.routes[0].distance/1000}; routeCache[key]=res; return res; } }catch(e){} }
   return {path:straight(a,b),km:km(a,b)*1.35};
  }
- async function routeTo(v,to,sig){ const vt=VT[v.type]; const air=['Luftrettung','Luft','Wasserschutz'].includes(vt.group)||v.type==='MZB';
+ async function routeTo(v,to,sig,fac=1){ const vt=VT[v.type]; const air=['Luftrettung','Luft','Wasserschutz'].includes(vt.group)||v.type==='MZB';
   const r=await route(v.ll.slice(),to,air); const wx=air?(S.weather.k==='sturm'||S.weather.k==='gewitter'||S.weather.k==='nebel'?.8:1):weather().v;
   const tr=air?1:(sig?traffic().sig:traffic().f);
   const kmh=vt.kmh*(sig?1:.8)*(S.mode==='real'?.85:1)*wx*tr;
-  v.path=r.path; v.pathKm=r.km; v.t0=S.clock; v.dur=Math.max(MIN,r.km/kmh*60*MIN); v.moving=true; }
+  const sp=kmh*fac, ins=air?0:Math.min(r.km,insideKm(r.path)*(r.km/Math.max(.01,pathLen(r.path))));
+  v.path=r.path; v.pathKm=r.km; v.t0=S.clock; v.dur=Math.max(MIN,((r.km-ins)/sp+ins/(sp*.5))*60*MIN); v.slowKm=ins; v.moving=true; }
+ const pathLen = p => { let d=0; for(let i=1;i<p.length;i++) d+=km(p[i-1],p[i]); return d; };
  function posAlong(path,f){ if(path.length<2) return path[0]; const seg=[];let tot=0; for(let i=1;i<path.length;i++){ const d=km(path[i-1],path[i]); seg.push(d); tot+=d; }
   let target=tot*f; for(let i=0;i<seg.length;i++){ if(target<=seg[i]){ const t=seg[i]?target/seg[i]:0; const a=path[i],b=path[i+1]; return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]; } target-=seg[i]; } return path[path.length-1]; }
 
@@ -563,6 +590,7 @@ const G = (() => {
  return {get S(){return S},VT,ROLE_OF,COURSE,FMS_T,MIN,HOUR,WX,EV_TYPES,get MISSIONS(){return MISSIONS},set online(x){online=x},get online(){return online},paused:false,
   on:f=>listeners.push(f),emit,save,slots,load,del,exportCode,importCode,newGame,loadMissions,km,clockStr,dateStr,day,gdate,daylight,isNight,weather,activeEvents,upcoming,xpNeed,dailyCost,own,
   st,veh,person,mission,stType,slotsOf,staffCap,upCost,canBuild,build,upgrade,buildExt,renameStation,sellStation,reqMissing,nextCall,buyVehicle,renameVehicle,setFms6,sellVehicle,moveVehicle,isFree,crewIssue,hostOk,isSuper,sig,
+  hotspots,patrol,endPatrol,patrolling,cordons,PATROL_TYPES,
   rankInfo,playerRank,setState,ffAvail,ffRate,steps,traffic,loadPoi,poiCats,tactics,setTactic,rate,extras,coverage,coverSuggest,relocate,unpost,restPath,bedFree,bedCap,hospOptions,COVER_T,
   refreshApplicants,sbFinishAll,sbRecallAll,sbFillStaff,sbAllCourses,sbMaxStations,sbWeather,sbTime,sbXp,forceEvent,hire,fire,renamePerson,setFem,transfer,courseFor,hasSchool,train,spawn,missingRoles,enRouteRoles,fulfilled,aao,alarm,recall,neighborQuote,neighborHelp,urgency,distOf,sortMissions,toHospital,toCell,bestHospital,ackNachf,searchCity,tick,
   get slot(){return slot}};
