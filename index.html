@@ -77,7 +77,7 @@ body.placing #placeBar{display:flex}
   <h1>LEITSTELLE</h1>
   <p class="tag">Baue deine eigene Leitstelle in deiner Stadt. Einsätze laufen direkt auf deiner Karte auf. Alarmiere die richtigen Kräfte, steig vom Disponenten zum Leiter der Leitstelle auf und behalte Wetter, Nacht und Großlagen im Griff.</p>
   <div class="mb" id="menuBtns"></div>
-  <div class="ver">Norvex Studios · Version 0.5 · Einzelspieler</div>
+  <div class="ver">Norvex Studios · Version 0.6 · Einzelspieler</div>
 </section>
 
 <style>
@@ -249,14 +249,7 @@ body:not(.sandbox) #side [data-v=sandbox]{display:none}
 /* Tag/Nacht und Wetter auf der Karte */
 .amb{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 40%,#0b1430 0%,#030614 80%);opacity:0;transition:opacity 2s;mix-blend-mode:multiply}
 .wxl{position:absolute;inset:0;pointer-events:none;transition:opacity 1.5s}
-.wx-regen,.wx-gewitter,.wx-sturm{background:repeating-linear-gradient(105deg,transparent 0 22px,rgba(180,200,230,.16) 22px 23px);background-size:120px 120px;animation:rain .45s linear infinite}
-.wx-sturm{background:repeating-linear-gradient(130deg,transparent 0 18px,rgba(200,210,230,.2) 18px 19px);animation-duration:.3s}
-.wx-gewitter::after{content:"";position:absolute;inset:0;background:#fff;opacity:0;animation:flash 7s infinite}
-@keyframes rain{to{background-position:-40px 120px}}
-@keyframes flash{0%,93%,97%,100%{opacity:0}94%,96%{opacity:.35}}
-.wx-schnee,.wx-glatt{background-image:radial-gradient(circle,rgba(255,255,255,.75) 1px,transparent 1.6px),radial-gradient(circle,rgba(255,255,255,.5) 1px,transparent 1.4px);background-size:60px 60px,90px 90px;animation:snow 6s linear infinite;box-shadow:inset 0 0 120px rgba(190,220,255,.25)}
-.wx-glatt{animation-duration:12s;box-shadow:inset 0 0 160px rgba(170,210,255,.35)}
-@keyframes snow{to{background-position:30px 60px,-20px 90px}}
+.wx-glatt{box-shadow:inset 0 0 160px rgba(170,210,255,.28)}
 .wx-nebel{background:linear-gradient(180deg,rgba(200,200,210,.38),rgba(200,200,210,.22))}
 .wx-hitze{background:radial-gradient(ellipse at 50% 0%,rgba(255,170,60,.18),transparent 70%)}
 /* HUD-Wetter */
@@ -269,24 +262,14 @@ body:not(.sandbox) #side [data-v=sandbox]{display:none}
 /* Einsatzstelle: Rauch und Feuer, Größe nach Stichwort */
 .pin.lv3{transform:scale(1.08)}.pin.lv4{transform:scale(1.16)}.pin.lv5{transform:scale(1.24)}.pin{transform-origin:50% 100%}
 .mkw{--sm:1}
-.smk{position:absolute;left:50%;bottom:34px;width:0;height:0;pointer-events:none;opacity:var(--sm);transition:opacity 1s}
-.smk i{position:absolute;left:-9px;bottom:0;width:18px;height:18px;border-radius:50%;background:radial-gradient(circle,rgba(120,120,128,.85),rgba(70,70,78,.0) 70%);animation:smoke 3.2s linear infinite}
-.smk i:nth-child(2){animation-delay:.8s}.smk i:nth-child(3){animation-delay:1.6s}.smk i:nth-child(4){animation-delay:2.4s}
-.smk.s3 i{width:26px;height:26px;left:-13px}.smk.s4 i,.smk.s5 i{width:36px;height:36px;left:-18px;animation-duration:3.8s}
-@keyframes smoke{0%{transform:translate(0,0) scale(.5);opacity:0}15%{opacity:.9}100%{transform:translate(14px,-70px) scale(2.4);opacity:0}}
-.smk.s4 i{animation-name:smokeB}.smk.s5 i{animation-name:smokeB}
-@keyframes smokeB{0%{transform:translate(0,0) scale(.6);opacity:0}15%{opacity:.95}100%{transform:translate(24px,-110px) scale(3.2);opacity:0}}
-.flm{position:absolute;left:50%;bottom:-6px;width:30px;height:12px;margin-left:-15px;border-radius:50%;background:radial-gradient(ellipse,rgba(255,140,0,.9),rgba(255,60,0,0) 70%);opacity:var(--sm);animation:flm .35s ease-in-out infinite alternate;pointer-events:none}
-.flm.s4,.flm.s5{width:48px;margin-left:-24px;height:16px}
-@keyframes flm{to{transform:scaleX(1.25);filter:brightness(1.3)}}
 /* Bewertung, Vorgehen */
 .stars{color:#f59e0b;letter-spacing:1px;font-size:13px;white-space:nowrap}.stars i{font-style:normal;color:#d4d4d8}.stars.big{font-size:18px;margin-left:6px;vertical-align:-1px}
 .rate{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;margin-top:10px;font-size:14px}.rate .prog{grid-column:1/-1}
 .row.tac{align-items:start}.row.tac.on{border-color:var(--red);background:#fef2f2}.row.tac[disabled]{opacity:.55}
 
 /* Kurzinfo und Kameraknöpfe */
-#peek{position:fixed;z-index:30;left:50%;bottom:calc(16px + var(--sab));transform:translate(-50%,140%);width:min(420px,calc(100vw - 92px));background:#fff;color:var(--ink);border-radius:18px;padding:14px 14px 12px;box-shadow:0 14px 40px rgba(0,0,0,.45);transition:transform .22s cubic-bezier(.2,.9,.3,1);margin-left:-26px}
-#peek.on{transform:translate(-50%,0)}
+#peek{position:fixed;z-index:30;left:50%;bottom:calc(16px + var(--sab));transform:translate(-50%,calc(100% + 80px));visibility:hidden;width:min(420px,calc(100vw - 92px));background:#fff;color:var(--ink);border-radius:18px;padding:14px 14px 12px;box-shadow:0 14px 40px rgba(0,0,0,.45);transition:transform .22s cubic-bezier(.2,.9,.3,1),visibility .22s;margin-left:-26px}
+#peek.on{transform:translate(-50%,0);visibility:visible}
 #peek .pkh{display:grid;grid-template-columns:40px minmax(0,1fr);gap:10px;align-items:center;padding-right:30px}
 #peek .pkh .tile{width:40px;height:40px;border-radius:12px;background:var(--c,#18181b);color:#fff;display:grid;place-items:center}
 #peek .pkh b{font-size:15px}#peek .btns{margin-top:10px}
@@ -300,7 +283,11 @@ body.ingame #cam{display:flex}
 #cmpN{transition:transform .2s}
 body.ingame #sheet:not(.closed)~#cam{display:none}
 @media(max-width:899px){ body.ingame:has(#sheet:not(.closed)) #cam{display:none} #peek{margin-left:-22px} }
-.fxw{position:relative;width:38px;height:48px;pointer-events:none}
+.fxw{width:38px;height:48px;pointer-events:none}
+#toast{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(92vw,460px)}
+#side [data-v=mehr]{display:none}
+@media(max-width:899px){#side .sep,#side .tip{display:none}#side:not(.more) .xt{display:none}#side [data-v=mehr]{display:grid}#side.more{display:grid;grid-template-columns:auto auto;direction:rtl}#side.more>*{direction:ltr}#toast{font-size:13px;padding:7px 12px}#cam .cb{width:40px;height:40px}}
+.vol{display:grid;grid-template-columns:minmax(0,1fr) 150px;align-items:center;gap:12px;padding:7px 0 7px 14px;font-size:14px;color:#3f3f46}.vol input{width:100%;accent-color:var(--red);height:28px}
 .fxw.pop .pin{animation:pop .75s cubic-bezier(.2,1.6,.4,1)}
 /* Diagramme, Dienstgrade */
 .chart{width:100%;height:auto;display:block;overflow:visible}
@@ -339,6 +326,9 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}table.tb th,table.tb
 <script src="js/data.js"></script>
 <script src="js/ranks.js"></script>
 <script src="js/engine.js"></script>
+<script src="js/models.js"></script>
+<script src="js/gl3d.js"></script>
+<script src="js/sound.js"></script>
 <script src="js/map.js"></script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="js/ui.js"></script>

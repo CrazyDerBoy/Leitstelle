@@ -9,25 +9,14 @@ const ORG={fw:'Feuerwehr',rd:'Rettungsdienst',pol:'Polizei'};
 const ORGI={fw:'flame',rd:'cross',pol:'shield'};
 const S=()=>G.S;
 let tt; function toast(t){ const e=$('toast'); e.textContent=t; e.classList.add('on'); clearTimeout(tt); tt=setTimeout(()=>e.classList.remove('on'),2600); }
-const tryDo=f=>{ try{ f(); }catch(e){ toast(e.message); } };
+const tryDo=f=>{ try{ f(); }catch(e){ toast(e.message); SFX.play('error'); } };
 
-/* ---------- Ton: eigener Signalton je Bereich, Martinshorn ---------- */
-let actx=null; const AC=()=>{ actx=actx||new (window.AudioContext||window.webkitAudioContext)(); if(actx.state==='suspended') actx.resume(); return actx; };
-function tone(seq,type='sine',vol=.18){ try{ const a=AC(), t=a.currentTime+.02; seq.forEach(([f,d,len=.25])=>{ const o=a.createOscillator(),g=a.createGain(); o.type=type; o.frequency.setValueAtTime(f,t+d); g.gain.setValueAtTime(.0001,t+d); g.gain.exponentialRampToValueAtTime(vol,t+d+.02); g.gain.setValueAtTime(vol,t+d+len*.75); g.gain.exponentialRampToValueAtTime(.0001,t+d+len); o.connect(g).connect(a.destination); o.start(t+d); o.stop(t+d+len+.05); }); }catch(e){} }
-const SND={
- fw:()=>tone([[392,0,.5],[523,.25,.7]],'triangle',.24),                       // Feuerwehr: tiefer Doppelgong
- rd:()=>tone([[988,0,.11],[988,.16,.11],[988,.32,.11]],'square',.05),          // Rettungsdienst: drei kurze hohe Pieptöne
- pol:()=>tone([[784,0,.28],[587,.3,.4]],'sawtooth',.05),                       // Polizei: fallender Zweiklang
- big:()=>tone([[440,0,.45],[554,.45,.45],[659,.9,.45],[440,1.4,.45],[554,1.85,.45],[659,2.3,.7]],'triangle',.22),
- ok:()=>tone([[523,0,.25],[784,.12,.25]]), worse:()=>tone([[330,0,.3],[262,.3,.5]],'triangle',.18),
- promo:()=>tone([[523,0,.18],[659,.14,.18],[784,.28,.18],[1047,.42,.45]],'triangle',.16)};
-addEventListener('pointerdown',()=>{ try{ AC(); }catch(e){} },{passive:true});
-function gong(kind){ if(!S()||!S().settings.sound) return; (SND[kind]||SND.ok)(); }
-let sirenAt=0; function siren(){ const s=S(); if(!s||!s.settings.sound||!s.settings.siren) return; const now=performance.now(); if(now-sirenAt<3000) return; sirenAt=now;
- const seq=[]; for(let i=0;i<3;i++) seq.push([440,i*1.3,.62],[587,i*1.3+.65,.62]); tone(seq,'square',.03); }
+/* ---------- Ton (Klangerzeugung in sound.js) ---------- */
+function newMissionSound(m){ if(m.big) return SFX.play('alarm_big',{gap:3000}); if(m.ev) SFX.play('alarm_event',{gap:4000}); if(m.org!=='fw') return SFX.play('alarm_'+m.org,{gap:700}); const st=S().stations.filter(x=>['ff','bf','flfw','superfw'].includes(x.type)).sort((a,b)=>G.km(a.ll,m.ll)-G.km(b.ll,m.ll))[0]; SFX.play(st&&st.type==='ff'?'alarm_ff':'alarm_fw',{gap:700}); }
+function departSound(d){ const vs=(d.m.sent||[]).slice(-d.n).map(G.veh).filter(Boolean); const org=vs[0]?G.VT[vs[0].type].org:d.m.org; SFX.play('dispatch',{gap:150}); SFX.play('horn_'+org,{delay:.7,dur:3.1,gain:M.map&&M.map.getZoom()>=15?.22:.4,gap:5000}); SFX.play('depart',{delay:.35,gain:.6,gap:1500}); }
 
 /* ---------- Dialoge ---------- */
-function dlg(html){ $('dlgBox').innerHTML=html; $('dlg').classList.add('on'); }
+function dlg(html){ if(!$('dlg').classList.contains('on')) SFX.play('open'); $('dlgBox').innerHTML=html; $('dlg').classList.add('on'); }
 function closeDlg(){ $('dlg').classList.remove('on'); $('dlgBox').innerHTML=''; }
 $('dlg').addEventListener('click',e=>{ if(e.target.id==='dlg') closeDlg(); });
 function ask(title,label,value,max=40){ return new Promise(res=>{ dlg(`<h2>${esc(title)}</h2><form id="askF"><label class="field"><span>${esc(label)}</span><input id="askI" maxlength="${max}" value="${esc(value)}" autocomplete="off"></label><div class="btns"><button type="button" class="btn ghost" id="askX" style="flex:1">Abbrechen</button><button class="btn" style="flex:1">Speichern</button></div></form>`);
@@ -41,7 +30,7 @@ function renderMenu(){
  $('menuBtns').innerHTML=(l?`<button class="pri" data-m="cont">${ic('play')}Fortsetzen<small>${esc(l.name)} · Tag ${l.day}</small></button>`:'')+
   `<button class="${l?'':'pri'}" data-m="new">${ic('plus')}Neues Spiel</button><button data-m="load">${ic('save')}Spielstände</button><button data-m="settings">${ic('cog')}Einstellungen</button><button data-m="about">${ic('info')}Über das Spiel</button>`;
 }
-$('menuBtns').addEventListener('click',e=>{ const b=e.target.closest('[data-m]'); if(!b) return; gong('ok');
+$('menuBtns').addEventListener('click',e=>{ const b=e.target.closest('[data-m]'); if(!b) return; SFX.play('tap');
  ({cont:()=>{ if(G.load(lastSlot().slot)) enterGame(); },new:()=>wizard(),load:()=>slotsDlg(),settings:()=>settingsDlg(true),about:aboutDlg})[b.dataset.m](); });
 function aboutDlg(){ dlg(`<h2>Über das Spiel</h2><p class="lead">Leitstelle ist ein Einzelspieler-Leitstellenspiel von Norvex Studios. Du übernimmst eine Leitstelle für Feuerwehr, Rettungsdienst und Polizei in einer echten deutschen Stadt und steigst vom Disponenten zum Leiter der Leitstelle auf. Dienstgrade richten sich nach dem Bundesland.</p>
  <div class="kv"><span>Fahrzeugtypen</span><span>${VEHICLES.length}</span><span>Einsatzarten</span><span>${G.MISSIONS.length||500}</span><span>Bundesländer</span><span>16</span><span>Wachentypen</span><span>${Object.keys(STATION_TYPES).length}</span><span>Lehrgänge</span><span>${COURSES.length}</span></div>
@@ -93,8 +82,9 @@ function slotsDlg(inGame){
 function settingsDlg(fromMenu){
  const st=S()?S().settings:{sound:true,speed:1,autoHosp:false,autoHire:true,buildings3d:true,siren:true,blue:true};
  dlg(`<h2>Einstellungen</h2>${fromMenu&&!S()?'<p class="lead">Die Einstellungen gelten für das laufende Spiel. Starte oder lade ein Spiel, um sie zu ändern.</p>':''}
- <div class="toggle"><span><b>Ton</b><br><span class="t2">Eigener Signalton je Bereich bei neuen Einsätzen</span></span><input type="checkbox" id="oS" ${st.sound?'checked':''}></div>
- <div class="toggle"><span><b>Martinshorn</b><br><span class="t2">Kurz hörbar, wenn Einheiten mit Sonderrechten ausrücken</span></span><input type="checkbox" id="oM" ${st.siren!==false?'checked':''}></div>
+ <div class="toggle"><span><b>Ton</b><br><span class="t2">Alle Geräusche an oder aus</span></span><input type="checkbox" id="oS" ${st.sound?'checked':''}></div>
+ <div class="toggle"><span><b>Martinshorn</b><br><span class="t2">Folgt den Fahrzeugen auf der Karte, je näher du bist, desto lauter</span></span><input type="checkbox" id="oM" ${st.siren!==false?'checked':''}></div>
+ ${S()?[['alarm','Alarmierung'],['siren','Sondersignal'],['env','Umgebung und Wetter'],['ui','Bedienung und Funk']].map(([k,n])=>`<label class="vol"><span>${n}</span><input type="range" min="0" max="1" step="0.05" value="${SFX.vol(k)}" data-vol="${k}" aria-label="Lautstärke ${n}"></label>`).join(''):''}
  <div class="toggle"><span><b>Blaulicht auf der Karte</b><br><span class="t2">Blinkt bei Einsatzfahrten und Notarzt-Transporten</span></span><input type="checkbox" id="oB" ${st.blue!==false?'checked':''}></div>
  ${S()?`<div class="toggle"><span><b>Weibliche Form für dich</b><br><span class="t2">z. B. Disponentin, Brandmeisterin</span></span><input type="checkbox" id="oF" ${st.fem?'checked':''}></div>
  <div class="toggle"><span><b>Bundesland der Leitstelle</b><br><span class="t2">Bestimmt Dienstgrade und Veranstaltungen</span></span><select id="oL" class="btn ghost sm">${Object.entries(STATES).map(([k,v])=>`<option value="${k}" ${S().state===k?'selected':''}>${v.name}</option>`).join('')}</select></div>`:''}
@@ -105,8 +95,9 @@ function settingsDlg(fromMenu){
  ${window.LeitstelleApp?`<div class="toggle"><span><b>App-Version</b><br><span class="t2">Build ${window.LeitstelleApp.build()}</span></span><button class="btn ghost sm" id="oU">Nach Updates suchen</button></div>`:''}
  <div style="margin-top:14px"><button class="btn" id="oX" style="width:100%">Fertig</button></div>`);
  if($('oU')) $('oU').onclick=()=>window.LeitstelleApp.checkUpdate();
- const box=$('dlgBox'); const apply=()=>{ if(!S()) return; Object.assign(S().settings,{sound:$('oS').checked,siren:$('oM').checked,blue:$('oB').checked,fem:$('oF')?$('oF').checked:false,buildings3d:$('o3').checked,autoHosp:$('oH').checked,autoHire:$('oP').checked}); if($('oL')&&$('oL').value!==S().state){ G.setState($('oL').value); toast('Bundesland: '+STATES[S().state].name); } M.apply3d(); M.sync(H); G.save(); hud(); };
- box.querySelectorAll('input,select#oL').forEach(i=>i.onchange=apply); box.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>{ if(S()){ S().settings.speed=+b.dataset.sp; G.save(); hud(); } settingsDlg(fromMenu); });
+ const box=$('dlgBox'); const DEMO={alarm:'alarm_fw',siren:'horn_fw',env:'thunder_far',ui:'done'}; box.querySelectorAll('[data-vol]').forEach(i=>{ i.oninput=()=>{ const st=S().settings; st.vol=Object.assign({},SFX.VOL,st.vol,{[i.dataset.vol]:+i.value}); SFX.volumes(); }; i.onchange=()=>{ i.oninput(); SFX.play(DEMO[i.dataset.vol],{gap:300,dur:i.dataset.vol==='siren'?1.6:0}); G.save(); }; });
+ const apply=()=>{ if(!S()) return; Object.assign(S().settings,{sound:$('oS').checked,siren:$('oM').checked,blue:$('oB').checked,fem:$('oF')?$('oF').checked:false,buildings3d:$('o3').checked,autoHosp:$('oH').checked,autoHire:$('oP').checked}); if($('oL')&&$('oL').value!==S().state){ G.setState($('oL').value); toast('Bundesland: '+STATES[S().state].name); } SFX.volumes(); SFX.play('toggle'); M.apply3d(); M.sync(H); G.save(); hud(); };
+ box.querySelectorAll('input[type=checkbox],select#oL').forEach(i=>i.onchange=apply); box.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>{ if(S()){ S().settings.speed=+b.dataset.sp; G.save(); hud(); } settingsDlg(fromMenu); });
  $('oX').onclick=closeDlg;
 }
 
@@ -115,7 +106,7 @@ let raf=null;
 let poiTry=0, pkR=0; function poiLoad(force){ if(!S()||!G.online) return; G.loadPoi(force).then(ok=>{ if(ok&&S().poi&&S().poi.list.length&&!S().poiToast){ S().poiToast=1; toast(`${S().poi.list.length} echte Orte aus OpenStreetMap geladen`); } if(!ok&&poiTry++<2) setTimeout(()=>poiLoad(force),20000); }); }
 function enterGame(isNew){
  document.body.classList.add('ingame'); $('menu').classList.add('hide'); M.stopOrbit(); M.clear(); view='karte'; render();
- const s=S(); const c=s.stations[0]?s.stations[0].ll:s.city.ll; M.setCenter(s.city.ll); setTimeout(()=>M.flyTo(c,s.stations.length?14.6:13.2),80);
+ const s=S(); const c=s.stations[0]?s.stations[0].ll:s.city.ll; M.setCenter(s.city.ll); setTimeout(()=>M.flyTo(c,s.stations.length?15.9:14.6),80);
  hud(); badges(); M.onReady(()=>{ M.sync(H); setTimeout(poiLoad,2500); });
  if(!raf){ const loop=t=>{ G.tick(t); raf=requestAnimationFrame(loop); }; raf=requestAnimationFrame(loop); }
  if(isNew||!s.stations.length) setTimeout(firstStation,900);
@@ -128,7 +119,7 @@ function firstStation(){
 function placeStation(type,first){
  $('placeTxt').textContent=`Standort für „${STATION_TYPES[type].name}“ auf der Karte antippen`; go('karte');
  M.pickPoint(async ll=>{ const name=await ask('Wache benennen','Name der Wache',G.S.stations.length||!first?defaultName(type):defaultName(type),40);
-  tryDo(()=>{ const s=G.build(type,ll,name||undefined); toast(s.name+' gebaut'); M.sync(H); M.ease(ll,{zoom:15}); if(first) setTimeout(()=>toast('Der erste Einsatz kommt gleich'),2600); }); hud(); });
+  tryDo(()=>{ const s=G.build(type,ll,name||undefined); toast(s.name+' gebaut'); M.sync(H); M.ease(ll,{zoom:16.6}); if(first) setTimeout(()=>toast('Der erste Einsatz kommt gleich'),2600); }); hud(); });
 }
 function defaultName(type){ const S_=S(); const t=STATION_TYPES[type]; const n=S_.stations.filter(s=>STATION_TYPES[s.type].org===t.org).length+1; return {ff:'FF '+S_.city.name+(n>1?' '+n:''),bf:'Feuerwache '+n,rw:'Rettungswache '+n,pw:'Polizeirevier '+n}[type]||t.name; }
 $('placeX').onclick=()=>M.cancelPick();
@@ -156,9 +147,10 @@ $('menuBtn').onclick=()=>{ G.paused=true; hud(); dlg(`<h2>Pause</h2><p class="le
 function toMenu(){ document.body.classList.remove('ingame'); go('karte'); $('menu').classList.remove('hide'); renderMenu(); const s=S(); M.clear(); M.startOrbit(s&&s.stations[0]?s.stations[0].ll:s?s.city.ll:undefined); }
 
 /* ---------- Seitenleiste ---------- */
-const NAV=[['einsaetze','Einsätze','list'],['funk','Funk','radio'],['wachen','Wachen','home'],['fuhrpark','Fuhrpark','truck'],['personal','Personal','users'],['abdeckung','Abdeckung','radar'],['kalender','Kalender','cal'],['stats','Statistik','chart'],['sandbox','Sandkasten','cube'],['-'],['filter','Kartenfilter','filter'],['bauen','Wache bauen','plus']];
-$('side').innerHTML=NAV.map(([k,n,i])=>k==='-'?'<span class="sep"></span>':`<button class="sq" data-v="${k}" aria-label="${n}" aria-current="false">${ic(i)}<span class="bd" id="b-${k}"></span>${k==='filter'?'<span class="dotf"></span>':''}<span class="tip">${n}</span></button>`).join('');
-$('side').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; if(b.dataset.v==='bauen'){ buildDlg(); return; } if(b.dataset.v==='filter'){ filterDlg(); return; } go(view===b.dataset.v?'karte':b.dataset.v); });
+const NAV=[['einsaetze','Einsätze','list'],['funk','Funk','radio'],['wachen','Wachen','home'],['fuhrpark','Fuhrpark','truck'],['personal','Personal','users'],['abdeckung','Abdeckung','radar'],['kalender','Kalender','cal'],['stats','Statistik','chart'],['sandbox','Sandkasten','cube'],['-'],['filter','Kartenfilter','filter'],['bauen','Wache bauen','plus'],['mehr','Mehr','dots']];
+const CORE=['einsaetze','funk','wachen','bauen','mehr'];
+$('side').innerHTML=NAV.map(([k,n,i])=>k==='-'?'<span class="sep"></span>':`<button class="sq${CORE.includes(k)?'':' xt'}" data-v="${k}" aria-label="${n}" aria-current="false">${ic(i)}<span class="bd" id="b-${k}"></span>${k==='filter'?'<span class="dotf"></span>':''}<span class="tip">${n}</span></button>`).join('');
+$('side').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; if(b.dataset.v==='mehr'){ $('side').classList.toggle('more'); return; } $('side').classList.remove('more'); if(b.dataset.v==='bauen'){ buildDlg(); return; } if(b.dataset.v==='filter'){ filterDlg(); return; } go(view===b.dataset.v?'karte':b.dataset.v); });
 $('sClose').onclick=()=>go('karte');
 function badges(){ const s=S(); if(!s) return; $('b-einsaetze').textContent=s.missions.filter(m=>!m.done&&!m.sent.length).length||''; $('b-funk').textContent=s.radio.filter(r=>r.req).length||''; }
 
@@ -198,7 +190,7 @@ function patrolDlg(vid){ const v=G.veh(vid), hs=G.hotspots(); if(!hs.length){ to
  $('pX').onclick=closeDlg; $('dlgBox').querySelectorAll('[data-i]').forEach(b=>b.onclick=async()=>{ closeDlg(); try{ await G.patrol(vid,hs[+b.dataset.i]); toast(v.call+' auf Streife: '+hs[+b.dataset.i].name); }catch(e){ toast(e.message); } renderPeek(); render(true); }); }
 /* Kameraknöpfe */
 let nextI=0;
-function nextMission(){ const s=S(); if(!s) return; const l=G.sortMissions(s.missions.filter(m=>!m.done),'prio'); if(!l.length){ toast('Kein offener Einsatz'); return; } const m=l[nextI++%l.length]; if(view!=='karte') go('karte'); M.flyTo(m.ll,15.4,{duration:900}); setTimeout(()=>peek('m',m.id),350); }
+function nextMission(){ const s=S(); if(!s) return; const l=G.sortMissions(s.missions.filter(m=>!m.done),'prio'); if(!l.length){ toast('Kein offener Einsatz'); return; } const m=l[nextI++%l.length]; if(view!=='karte') go('karte'); M.flyTo(m.ll,16.4,{duration:900}); setTimeout(()=>peek('m',m.id),350); }
 $('cam').addEventListener('click',e=>{ const b=e.target.closest('[data-cam]'); if(!b||!S()) return; const c=b.dataset.cam;
  if(c==='next') nextMission(); if(c==='stations'){ if(view!=='karte') go('karte'); M.fitStations(); } if(c==='north') M.north(); if(c==='unfollow'){ M.setFollow(null); renderPeek(); } });
 function go(v,id){ view=v; cur=id??null; filt='alle'; q=''; tab=''; sel.clear(); selP.clear(); render(true); }
@@ -445,7 +437,7 @@ $('sheet').addEventListener('click',async e=>{
  const m=view==='einsatz'?G.mission(cur):null;
  if(act==='aao'&&m){ const r=G.aao(m); r.ids.forEach(i=>sel.add(i)); tab='einheiten'; render(true); if(r.missing.length) toast('Es fehlen: '+r.missing.map(([k,n])=>n+'× '+ROLES[k][0]).join(', ')); return; }
  if(act==='alarm'&&m&&sel.size){ const ids=[...sel]; sel.clear(); await G.alarm(m.id,ids); toast(ids.length+' Einheit'+(ids.length>1?'en':'')+' alarmiert'); render(true); M.sync(H); return; }
- if(act==='recall') { G.recall(id); render(true); return; }
+ if(act==='recall') { SFX.play('recall'); G.recall(id); render(true); return; }
  if(act==='hosp'){ try{ await G.toHospital(a.dataset.v,a.dataset.h); }catch(e){ toast(e.message); } render(true); badges(); return; }
  if(act==='tac'&&m){ tryDo(()=>G.setTactic(m.id,a.dataset.v)); render(true); return; }
  if(act==='post'){ const v=G.veh(id); const tg=s.stations.filter(x=>x.id!==(v.post||v.st)&&!['kh','sfw','srd','spol'].includes(x.type)&&!G.isSuper(x));
@@ -458,7 +450,7 @@ $('sheet').addEventListener('click',async e=>{
  if(act==='covOrg'){ covOrg=a.dataset.v; S().settings.cover=covOrg; G.save(); render(true); M.sync(H); return; }
  if(act==='cell'){ await G.toCell(a.dataset.v,a.dataset.s); render(true); badges(); return; }
  if(act==='nachf'){ G.ackNachf(a.dataset.r); open('einsatz',a.dataset.m); badges(); return; }
- if(act==='nbHelp'&&m){ tryDo(()=>{ const q=G.neighborHelp(m.id); toast(`Nachbarleitstelle ${q.from} schickt ${q.units.length} Einheit${q.units.length>1?'en':''}`); }); render(true); hud(); M.sync(H); return; }
+  if(act==='nbHelp'&&m){ tryDo(()=>{ const q=G.neighborHelp(m.id); toast(`Nachbarleitstelle ${q.from} schickt ${q.units.length} Einheit${q.units.length>1?'en':''}`); }); render(true); hud(); M.sync(H); return; }
  if(act==='femP'){ const p=G.person(id); G.setFem(id,!p.f); render(true); return; }
  if(act==='xpP'){ G.sbXp(id,1000); render(true); return; }
  if(act==='sbWx'){ G.sbWeather(a.dataset.v); toast('Wetter: '+G.WX[a.dataset.v].n); hud(); render(true); return; }
@@ -515,15 +507,16 @@ $('sheet').addEventListener('input',e=>{ if(e.target.id==='q'){ q=e.target.value
 let syncAt=0;
 G.on((t,d)=>{
  if(t==='tick'){ const now=performance.now(); if(now-syncAt>250){ syncAt=now; M.sync(H); hud(); M.setAmbient(G.daylight().dark,S().weather.k); } if(['einsaetze','einsatz','funk','fahrzeug','wache','kalender','rang'].includes(view)&&now-lastR>1000) render(); if(view==='abdeckung'&&now-lastR>3000) render(); if(pk&&now-pkR>1000){ pkR=now; renderPeek(); } return; }
- if(t==='mission:new'){ gong(d.big?'big':d.org); if(d.big) toast('Großlage: '+d.kw+' · '+d.addr); badges(); M.sync(H); return; }
- if(t==='mission:worse'){ gong('worse'); toast(`Einsatz ${d.m.nr}: Lage verschlimmert sich`); badges(); M.sync(H); return; }
- if(t==='mission:done'){ if(d.failed){ toast(`Einsatz ${d.m.nr} von der Nachbarleitstelle übernommen · ${eur(d.pay)}`); gong('worse'); } else { toast(`Einsatz abgeschlossen · ${'★'.repeat(d.rating?d.rating.stars:0)} · +${eur(d.pay)}`); gong('ok'); } badges(); M.sync(H); return; }
- if(t==='alarm'){ if(d.n) siren(); return; }
- if(t==='levelup'){ setTimeout(()=>toast(`Level ${d} erreicht · neue Fahrzeuge und Einsätze freigeschaltet`),400); gong('ok'); return; }
- if(t==='promoted'){ if(d.player){ setTimeout(()=>toast(`Beförderung: Du bist jetzt ${d.r.fn}, ${d.r.title}`),1800); gong('promo'); } else if(d.list&&d.list.length){ toast(d.list.length===1?`Beförderung: ${d.list[0].p.name} ist jetzt ${d.list[0].to}`:`${d.list.length} Beförderungen, siehe Funk`); } return; }
+ if(t==='mission:new'){ newMissionSound(d); if(d.big) toast('Großlage: '+d.kw+' · '+d.addr); badges(); M.sync(H); return; }
+ if(t==='mission:worse'){ SFX.play('worse',{gap:1500}); toast(`Einsatz ${d.m.nr}: Lage verschlimmert sich`); badges(); M.sync(H); return; }
+ if(t==='mission:done'){ if(d.failed){ toast(`Einsatz ${d.m.nr} von der Nachbarleitstelle übernommen · ${eur(d.pay)}`); SFX.play('fail'); } else { toast(`Einsatz abgeschlossen · ${'★'.repeat(d.rating?d.rating.stars:0)} · +${eur(d.pay)}`); SFX.play(d.rating&&d.rating.stars>=5?'done5':'done',{gap:500}); SFX.play('cash',{delay:.45,gap:900}); } badges(); M.sync(H); return; }
+ if(t==='alarm'){ if(d.n) departSound(d); return; }
+ if(t==='levelup'){ setTimeout(()=>toast(`Level ${d} erreicht · neue Fahrzeuge und Einsätze freigeschaltet`),400); SFX.play('levelup'); return; }
+ if(t==='promoted'){ if(d.player){ setTimeout(()=>toast(`Beförderung: Du bist jetzt ${d.r.fn}, ${d.r.title}`),1800); SFX.play('promo',{delay:1.6}); } else if(d.list&&d.list.length){ toast(d.list.length===1?`Beförderung: ${d.list[0].p.name} ist jetzt ${d.list[0].to}`:`${d.list.length} Beförderungen, siehe Funk`); } return; }
+ if(t==='cash'){ if(/^Bau /.test(d.why)) SFX.play('build'); else if(/^Ausbau/.test(d.why)) SFX.play('upgrade'); else if(/^Kauf/.test(d.why)) SFX.play('buy'); else if(/^Verkauf/.test(d.why)) SFX.play('sell'); else if(/^Patiententransport/.test(d.why)) SFX.play('ekg',{gain:.7,gap:2500}); else if(/^Gefangene/.test(d.why)) SFX.play('cell',{gain:.7,gap:2500}); return; }
  if(t==='weather'){ toast('Wetter: '+G.WX[d.k].n); hud(); return; }
- if(t==='trained'){ toast(`${d.p.name} hat den Lehrgang ${d.c} bestanden`); return; }
- if(t==='radio'){ badges(); return; }
+ if(t==='trained'){ SFX.play('trained',{gap:1500}); toast(`${d.p.name} hat den Lehrgang ${d.c} bestanden`); return; }
+ if(t==='radio'){ if(d&&d.org!=='ls'&&d.org){ if(d.req) SFX.play('speak',{gap:2500}); else SFX.play('fms',{gap:1400,gain:.8}); } badges(); return; }
  if(t==='stations'){ poiLoad(); return; }
  if(t==='poi'){ M.sync(H); return; }
  if(t==='loaded'){ M.clear(); return; }
@@ -532,6 +525,9 @@ G.on((t,d)=>{
 /* Tooltips für Diagramme */
 const tip=$('tip'); const showTip=e=>{ const el=e.target.closest&&e.target.closest('[data-tip]'); if(!el){ tip.classList.remove('on'); return; } tip.textContent=el.dataset.tip; tip.classList.add('on'); const r=tip.getBoundingClientRect(); let x=e.clientX+14, y=e.clientY-r.height-10; if(x+r.width>innerWidth-8) x=e.clientX-r.width-14; if(y<8) y=e.clientY+16; tip.style.left=x+'px'; tip.style.top=y+'px'; };
 $('sheet').addEventListener('pointermove',showTip); $('sheet').addEventListener('pointerdown',showTip); $('sheet').addEventListener('pointerleave',()=>tip.classList.remove('on')); $('sBody').addEventListener('scroll',()=>tip.classList.remove('on'));
+
+document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('button,.row,.chip'); if(b&&!b.disabled) SFX.play('tap',{gap:60}); },true);
+GL3D.onThunder=d=>SFX.play(d<1.1?'thunder':'thunder_far',{delay:.15+d*1.1,gap:300,rate:.9+Math.random()*.2,pan:Math.random()-.5});
 
 /* ---------- Start ---------- */
 M.init($('map'));

@@ -235,7 +235,7 @@ const G = (() => {
  const mission = id => S.missions.find(m=>m.id===id);
  const stType = s => STATION_TYPES[s.type];
  const own = () => S.vehicles.filter(v=>!v.ext);
- function money(n,why){ rollDay(); if(n<0) S.today.spent-=n; else S.today.earned+=n; if(S.mode==='sandbox'){ S.cash=1e12; if(n<0){ S.stats.spent-=n; return; } } S.cash+=n; if(n>0) S.stats.earned+=n; else S.stats.spent-=n; emit('cash',{n,why}); }
+ function money(n,why){ rollDay(); if(n<0) S.today.spent-=n; else S.today.earned+=n; if(S.mode==='sandbox'){ S.cash=1e12; if(n<0){ S.stats.spent-=n; emit('cash',{n,why}); return; } } S.cash+=n; if(n>0) S.stats.earned+=n; else S.stats.spent-=n; emit('cash',{n,why}); }
  function radio(who,org,f,txt,req){ const r={id:uid('r'),t:clockStr(S.clock),who,org,f,txt,req:req||null}; S.radio.push(r); if(S.radio.length>150) S.radio.splice(0,S.radio.length-150); emit('radio',r); return r; }
  function addXp(n){ if(S.mode==='sandbox') return; S.xp+=n; while(S.xp>=xpNeed(S.level)){ S.xp-=xpNeed(S.level); S.level++; emit('levelup',S.level); } checkPlayerRank(); }
  function dailyCost(){ if(S&&S.mode==='sandbox') return 0; const staff=S.people.reduce((a,p)=>a+SALARY[p.org]/30,0); const sts=S.stations.reduce((a,s)=>a+stType(s).price*.002*s.lvl,0); const vs=own().reduce((a,v)=>a+VT[v.type].price*.001,0); return Math.round(staff+sts+vs); }
@@ -530,7 +530,7 @@ const G = (() => {
   const key=a.map(x=>x.toFixed(4))+'|'+b.map(x=>x.toFixed(4));
   if(routeCache[key]) return routeCache[key];
   if(online){ try{ const ctl=new AbortController(); const tm=setTimeout(()=>ctl.abort(),4000);
-    const r=await fetch(`https://router.project-osrm.org/route/v1/driving/${a[0]},${a[1]};${b[0]},${b[1]}?overview=simplified&geometries=geojson`,{signal:ctl.signal}); clearTimeout(tm);
+    const r=await fetch(`https://router.project-osrm.org/route/v1/driving/${a[0]},${a[1]};${b[0]},${b[1]}?overview=full&geometries=geojson`,{signal:ctl.signal}); clearTimeout(tm);
     const j=await r.json(); if(j.routes&&j.routes[0]){ const res={path:j.routes[0].geometry.coordinates,km:j.routes[0].distance/1000}; routeCache[key]=res; return res; } }catch(e){} }
   return {path:straight(a,b),km:km(a,b)*1.35};
  }
