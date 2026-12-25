@@ -79,6 +79,7 @@ function slotsDlg(inGame){
 }
 
 /* Einstellungen */
+function lodText(){ const l=LOD2.status, a='Amtliche 3D-Modelle (BKG): '; return ({ok:a+l.buildings.toLocaleString('de-DE')+' Gebäude in der Umgebung geladen',lädt:a+'werden geladen',aus:a+'laden, sobald du nah an der Karte bist','keine Daten':a+'hier keine vorhanden, Ersatz aus OpenStreetMap'})[l.state]||a+esc(l.state)+', Ersatz aus OpenStreetMap'+(l.err?' ('+esc(l.err)+')':''); }
 function settingsDlg(fromMenu){
  const st=S()?S().settings:{sound:true,speed:1,autoHosp:false,autoHire:true,buildings3d:true,siren:true,blue:true};
  dlg(`<h2>Einstellungen</h2>${fromMenu&&!S()?'<p class="lead">Die Einstellungen gelten für das laufende Spiel. Starte oder lade ein Spiel, um sie zu ändern.</p>':''}
@@ -88,7 +89,8 @@ function settingsDlg(fromMenu){
  <div class="toggle"><span><b>Blaulicht auf der Karte</b><br><span class="t2">Blinkt bei Einsatzfahrten und Notarzt-Transporten</span></span><input type="checkbox" id="oB" ${st.blue!==false?'checked':''}></div>
  ${S()?`<div class="toggle"><span><b>Weibliche Form für dich</b><br><span class="t2">z. B. Disponentin, Brandmeisterin</span></span><input type="checkbox" id="oF" ${st.fem?'checked':''}></div>
  <div class="toggle"><span><b>Bundesland der Leitstelle</b><br><span class="t2">Bestimmt Dienstgrade und Veranstaltungen</span></span><select id="oL" class="btn ghost sm">${Object.entries(STATES).map(([k,v])=>`<option value="${k}" ${S().state===k?'selected':''}>${v.name}</option>`).join('')}</select></div>`:''}
- <div class="toggle"><span><b>3D-Gebäude</b><br><span class="t2">Bei schwachen Geräten ausschalten</span></span><input type="checkbox" id="o3" ${st.buildings3d?'checked':''}></div>
+ ${S()?`<div class="toggle" style="flex-wrap:wrap"><span><b>Einsatz-Häufigkeit</b><br><span class="t2">Neue Einsätze kommen erst, wenn du die offenen alarmiert hast</span></span><span class="seg" style="flex-wrap:wrap">${G.RATES.filter(r=>S().mode==='sandbox'||(r[0]>0&&r[0]<4)).map(([v,n])=>`<button data-rate="${v}" aria-pressed="${G.rateOf()===v}">${n}</button>`).join('')}</span></div>`:''}
+ <div class="toggle"><span><b>3D-Gebäude</b><br><span class="t2">${lodText()}</span></span><input type="checkbox" id="o3" ${st.buildings3d?'checked':''}></div>
  <div class="toggle"><span><b>Klinik automatisch wählen</b><br><span class="t2">Nächstes passendes Krankenhaus ohne Sprechwunsch</span></span><input type="checkbox" id="oH" ${st.autoHosp?'checked':''}></div>
  <div class="toggle"><span><b>Personal automatisch einstellen</b><br><span class="t2">Wachen füllen sich bis zur Fahrzeugbesatzung auf</span></span><input type="checkbox" id="oP" ${st.autoHire?'checked':''}></div>
  <div class="toggle"><span><b>Spielgeschwindigkeit</b></span><span class="seg">${(S()&&S().mode==='sandbox'?[1,2,4,8]:[1,2,4]).map(x=>`<button data-sp="${x}" aria-pressed="${st.speed===x}">${x}×</button>`).join('')}</span></div>
@@ -97,7 +99,7 @@ function settingsDlg(fromMenu){
  if($('oU')) $('oU').onclick=()=>window.LeitstelleApp.checkUpdate();
  const box=$('dlgBox'); const DEMO={alarm:'alarm_fw',siren:'horn_fw',env:'thunder_far',ui:'done'}; box.querySelectorAll('[data-vol]').forEach(i=>{ i.oninput=()=>{ const st=S().settings; st.vol=Object.assign({},SFX.VOL,st.vol,{[i.dataset.vol]:+i.value}); SFX.volumes(); }; i.onchange=()=>{ i.oninput(); SFX.play(DEMO[i.dataset.vol],{gap:300,dur:i.dataset.vol==='siren'?1.6:0}); G.save(); }; });
  const apply=()=>{ if(!S()) return; Object.assign(S().settings,{sound:$('oS').checked,siren:$('oM').checked,blue:$('oB').checked,fem:$('oF')?$('oF').checked:false,buildings3d:$('o3').checked,autoHosp:$('oH').checked,autoHire:$('oP').checked}); if($('oL')&&$('oL').value!==S().state){ G.setState($('oL').value); toast('Bundesland: '+STATES[S().state].name); } SFX.volumes(); SFX.play('toggle'); M.apply3d(); M.sync(H); G.save(); hud(); };
- box.querySelectorAll('input[type=checkbox],select#oL').forEach(i=>i.onchange=apply); box.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>{ if(S()){ S().settings.speed=+b.dataset.sp; G.save(); hud(); } settingsDlg(fromMenu); });
+ box.querySelectorAll('input[type=checkbox],select#oL').forEach(i=>i.onchange=apply); box.querySelectorAll('[data-rate]').forEach(b=>b.onclick=()=>{ S().settings.spawnRate=+b.dataset.rate; G.save(); settingsDlg(fromMenu); }); box.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>{ if(S()){ S().settings.speed=+b.dataset.sp; G.save(); hud(); } settingsDlg(fromMenu); });
  $('oX').onclick=closeDlg;
 }
 
@@ -107,7 +109,7 @@ let poiTry=0, pkR=0; function poiLoad(force){ if(!S()||!G.online) return; G.load
 function enterGame(isNew){
  document.body.classList.add('ingame'); $('menu').classList.add('hide'); M.stopOrbit(); M.clear(); view='karte'; render();
  const s=S(); const c=s.stations[0]?s.stations[0].ll:s.city.ll; M.setCenter(s.city.ll); setTimeout(()=>M.flyTo(c,s.stations.length?15.9:14.6),80);
- hud(); badges(); M.onReady(()=>{ M.sync(H); setTimeout(poiLoad,2500); });
+ hud(); badges(); M.onReady(()=>{ M.sync(H); setTimeout(poiLoad,400); });
  if(!raf){ const loop=t=>{ G.tick(t); raf=requestAnimationFrame(loop); }; raf=requestAnimationFrame(loop); }
  if(isNew||!s.stations.length) setTimeout(firstStation,900);
 }
@@ -116,11 +118,13 @@ function firstStation(){
  ${['bf','ff','rw','pw'].map(k=>{const t=STATION_TYPES[k];return`<button class="row c-${t.org}" data-k="${k}"><span class="dot"></span><span><span class="t1">${t.name}</span><br><span class="t2">${t.desc}</span></span><span class="t1" style="font-size:14px">${mio(t.price)}</span></button>`}).join('')}`);
  $('dlgBox').querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{ closeDlg(); placeStation(b.dataset.k,true); });
 }
-function placeStation(type,first){
- $('placeTxt').textContent=`Standort für „${STATION_TYPES[type].name}“ auf der Karte antippen`; go('karte');
- M.pickPoint(async ll=>{ const name=await ask('Wache benennen','Name der Wache',G.S.stations.length||!first?defaultName(type):defaultName(type),40);
-  tryDo(()=>{ const s=G.build(type,ll,name||undefined); toast(s.name+' gebaut'); M.sync(H); M.ease(ll,{zoom:16.6}); if(first) setTimeout(()=>toast('Der erste Einsatz kommt gleich'),2600); }); hud(); });
-}
+async function placeStation(type,first){ if(G.online&&!(S().poi&&S().poi.v)&&type!=='kh'){ dlg('<h2>Echte Wachen werden gesucht</h2><p class="lead">OpenStreetMap wird nach Wachen in deinem Gebiet durchsucht.</p>'); const t0=Date.now(); poiLoad(); while(Date.now()-t0<9000&&!(S().poi&&S().poi.v)) await new Promise(r=>setTimeout(r,250)); closeDlg(); } const t=STATION_TYPES[type], real=['kh'].includes(type)?[]:G.realStations(t.org,S().city.ll).slice(0,12); if(real.length&&['bf','ff','rw','pw','flfw','bepo','sek'].includes(type)){
+  dlg(`<h2>Standort wählen</h2><p class="lead">Übernimm eine Wache, die es hier wirklich gibt, oder wähle selbst einen Platz.</p><button class="row" id="plF" style="--c:#18181b"><span class="dot"></span><span><span class="t1">Selbst auf der Karte wählen</span><br><span class="t2">Tippe ein Haus an, es wird zur Wache</span></span><span></span></button><h3 class="sec">Echte Wachen in ${esc(S().city.name)}</h3>${real.map((r,i)=>`<button class="row c-${t.org}" data-r="${i}"><span class="dot"></span><span><span class="t1">${esc(r.name)}</span><br><span class="t2">${r.d.toFixed(1)} km vom Zentrum</span></span><span></span></button>`).join('')}<div style="margin-top:12px"><button class="btn ghost" id="plX" style="width:100%">Abbrechen</button></div>`);
+  $('plX').onclick=()=>{ closeDlg(); if(first&&!S().stations.length) firstStation(); }; $('plF').onclick=()=>{ closeDlg(); pickSite(type,first); }; $('dlgBox').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{ const r=real[+b.dataset.r]; closeDlg(); go('karte'); M.flyTo(r.ll,17,{duration:1200}); buildAt(type,r.ll,first,r.name); }); return; }
+ pickSite(type,first); }
+function pickSite(type,first){ $('placeTxt').textContent=`Haus oder Platz für „${STATION_TYPES[type].name}“ antippen`; go('karte'); M.pickPoint(ll=>{ if(M.isWater(ll)&&type!=='wsp'){ toast('Hier ist Wasser, bitte an Land bauen'); pickSite(type,first); return; } buildAt(type,ll,first,defaultName(type)); }); }
+async function buildAt(type,ll,first,def){ const name=await ask('Wache benennen','Name der Wache',def,40); if(name===null||name===undefined){ if(first&&!S().stations.length) firstStation(); return; }
+ tryDo(()=>{ const s=G.build(type,ll,name||def); toast(s.name+' gebaut'); M.sync(H); M.ease(ll,{zoom:16.8}); if(first) setTimeout(()=>toast('Der erste Einsatz kommt gleich'),2600); }); hud(); }
 function defaultName(type){ const S_=S(); const t=STATION_TYPES[type]; const n=S_.stations.filter(s=>STATION_TYPES[s.type].org===t.org).length+1; return {ff:'FF '+S_.city.name+(n>1?' '+n:''),bf:'Feuerwache '+n,rw:'Rettungswache '+n,pw:'Polizeirevier '+n}[type]||t.name; }
 $('placeX').onclick=()=>M.cancelPick();
 
@@ -158,7 +162,7 @@ function badges(){ const s=S(); if(!s) return; $('b-einsaetze').textContent=s.mi
 let view='karte',cur=null,tab='',filt='alle',q='',buyType=null,mods=new Set(),buySt=null;const sel=new Set(),selP=new Set();
 /* Kurzinfo beim Antippen auf der Karte: erst eine kleine Karte, das ganze Fenster nur auf Wunsch */
 let pk=null;
-const H={mission:id=>peek('m',id),station:id=>peek('s',id),vehicle:id=>peek('v',id),hospital:id=>peek('h',id),empty:()=>closePeek()}; window.UIH=H;
+const H={mission:id=>peek('m',id),station:id=>peek('s',id),vehicle:id=>peek('v',id),hospital:id=>peek('h',id),empty:()=>closePeek()}; window.UIT={placeStation,settingsDlg}; window.UIH=H;
 function closePeek(){ pk=null; $('peek').classList.remove('on'); }
 function peek(k,id){ if(view!=='karte'){ ({m:()=>open('einsatz',id),s:()=>open('wache',id),v:()=>open('fahrzeug',id),h:()=>open('klinik',id)})[k](); return; } pk={k,id}; renderPeek(); $('peek').classList.add('on'); }
 function renderPeek(){ if(!pk||!S()) return; const s=S(), k=pk.k, id=pk.id; let h='';
@@ -219,7 +223,7 @@ function render(force){
 const V={};
 
 const SORTS=[['neu','Neueste'],['prio','Dringlichkeit'],['dist','Entfernung'],['lohn','Belohnung']];
-function escLeft(m){ const T=S().mode==='real'?[10,22,40]:[12,28,50]; if(m.done||m.sent.length||m.idle==null) return null; const i=Math.min(2,m.wl); if(i>=2&&S().mode==='sandbox') return null; return {min:Math.max(0,Math.ceil(T[i]-(S().clock-m.idle)/G.MIN)),fail:i>=2}; }
+function escLeft(m){ const T=G.ESC_T(); if(m.done||m.sent.length||m.idle==null) return null; const i=Math.min(2,m.wl); if(i>=2&&S().mode==='sandbox') return null; return {min:Math.max(0,Math.ceil(T[i]-(S().clock-m.idle)/G.MIN)),fail:i>=2}; }
 V.einsaetze=()=>{ const s=S(); $('sTitle').textContent='Einsätze'; const open=s.missions.filter(m=>!m.done); const so=s.settings.sort||'neu';
  $('sSub').textContent=`${open.length} offen · maximal ${Math.min(25,2+Math.ceil(G.own().filter(v=>G.VT[v.type].crewMin>0).length/2.5))} gleichzeitig`;
  const l=G.sortMissions(s.missions.filter(m=>filt==='alle'||(m.explored&&m.org===filt)),so);
@@ -407,7 +411,7 @@ V.kalender=()=>{ const s=S(); $('sTitle').textContent='Kalender'; $('sSub').text
 
 V.sandbox=()=>{ const s=S(); if(s.mode!=='sandbox') return null; $('sTitle').textContent='Sandkasten'; $('sSub').textContent='Werkzeuge ohne Grenzen';
  const rate=s.settings.spawnRate??1; const B=(act,i,t,d)=>`<button class="row" data-act="${act}" style="--c:#18181b"><span class="tile" style="margin:0;width:36px;height:36px;background:var(--s2)">${ic(i,18)}</span><span><span class="t1" style="font-size:14px">${t}</span><br><span class="t2">${d}</span></span><span></span></button>`;
- return `<div class="card"><h4>Einsatz-Häufigkeit</h4><div class="seg" style="margin-top:8px;flex-wrap:wrap">${[[0,'Aus'],[.5,'Wenig'],[1,'Normal'],[2,'Viel'],[4,'Chaos']].map(([v,n])=>`<button data-act="rate" data-v="${v}" aria-pressed="${rate===v}">${n}</button>`).join('')}</div><div class="ft">Bei „Chaos“ kommen Einsätze auch über die normale Obergrenze hinaus.</div></div>
+ return `<div class="card"><h4>Einsatz-Häufigkeit</h4><div class="seg" style="margin-top:8px;flex-wrap:wrap">${G.RATES.map(([v,n])=>`<button data-act="rate" data-v="${v}" aria-pressed="${rate===v}">${n}</button>`).join('')}</div><div class="ft">Bei „Chaos“ kommen Einsätze auch über die normale Obergrenze hinaus.</div></div>
  <div class="card"><h4>Spielgeschwindigkeit</h4><div class="seg" style="margin-top:8px">${[1,2,4,8].map(x=>`<button data-act="speed" data-v="${x}" aria-pressed="${s.settings.speed===x&&!G.paused}">${x}×</button>`).join('')}<button data-act="speed" data-v="0" aria-pressed="${G.paused}">Pause</button></div></div>
  <div class="card" style="padding:4px 14px">${B('sbPick','bolt','Einsatz auslösen','Einen der '+G.MISSIONS.length+' Einsätze gezielt starten')}${B('sbFinish','check','Alle Einsätze abschließen','Offene Einsätze sofort beenden und auszahlen')}${B('sbRecall','home','Alle Fahrzeuge zurück','Sofort Status 2 auf der Wache')}${B('sbStaff','users','Personal auffüllen','Alle Wachen voll besetzen')}${B('sbCourses','school','Alle Lehrgänge','Jeder Mitarbeiter bekommt alle Lehrgänge seiner Organisation')}${B('sbMax','up','Alle Wachen voll ausbauen','Höchste Stufe und alle Erweiterungen')}${B('sbSuper','star','Super-Wache bauen','Feuerwehr, Rettungsdienst oder Polizei mit allem, was der Bereich hat')}</div>
  <div class="card"><h4>Wetter</h4><div class="seg" style="margin-top:8px;flex-wrap:wrap">${Object.entries(G.WX).map(([k,w])=>`<button data-act="sbWx" data-v="${k}" aria-pressed="${s.weather.k===k}">${w.n}</button>`).join('')}</div></div>

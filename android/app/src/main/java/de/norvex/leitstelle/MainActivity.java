@@ -3,6 +3,7 @@ package de.norvex.leitstelle;
 import android.app.Activity;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
+import android.net.http.HttpResponseCache;
 import android.os.Bundle;
 import android.view.View;
 import android.webkit.WebResourceRequest;
@@ -11,6 +12,13 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import androidx.webkit.WebViewAssetLoader;
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.HashMap;
+import java.util.Map;
 
 /** Leitstelle: lädt das mitgelieferte Spiel; neue Versionen kommen über den eingebauten Updater. */
 public class MainActivity extends Activity {
@@ -23,6 +31,7 @@ public class MainActivity extends Activity {
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
     updater = new Updater(this);
+    try { HttpResponseCache.install(new File(getCacheDir(), "geo"), 200L * 1024 * 1024); } catch (Exception ignored) { }
     web = new WebView(this);
     web.setBackgroundColor(0xFF0A0A0C);
     setContentView(web);
@@ -35,7 +44,10 @@ public class MainActivity extends Activity {
     final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
         .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
     web.setWebViewClient(new WebViewClient() {
-      @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return loader.shouldInterceptRequest(r.getUrl()); }
+      @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+        WebResourceResponse geo = geoTile(r);
+        return geo != null ? geo : loader.shouldInterceptRequest(r.getUrl());
+      }
       @Override public void onReceivedError(WebView v, WebResourceRequest r, android.webkit.WebResourceError e) {
         if (r.isForMainFrame() && !fellBack) { fellBack = true; v.loadUrl(OFFLINE); }
       }
@@ -50,6 +62,28 @@ public class MainActivity extends Activity {
     if (b != null) web.restoreState(b); else web.loadUrl(OFFLINE);
     getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     if (online()) updater.check(false);
+  }
+  /** Amtliche 3D-Gebäude (BKG): über die App laden und auf dem Gerät zwischenspeichern. */
+  private WebResourceResponse geoTile(WebResourceRequest r) {
+    String host = r.getUrl().getHost();
+    if (host == null || !(host.equals("sgx.geodatenzentrum.de") || host.equals("sg.geodatenzentrum.de")) || !"GET".equals(r.getMethod())) return null;
+    try {
+      HttpURLConnection c = (HttpURLConnection) new URL(r.getUrl().toString()).openConnection();
+      c.setConnectTimeout(10000);
+      c.setReadTimeout(20000);
+      c.addRequestProperty("Cache-Control", "max-stale=" + (60 * 60 * 24 * 60));
+      int code = c.getResponseCode();
+      if (code >= 300 && code < 400) { c.disconnect(); return null; }
+      InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+      if (in == null) in = new ByteArrayInputStream(new byte[0]);
+      Map<String, String> h = new HashMap<>();
+      h.put("Access-Control-Allow-Origin", "*");
+      String msg = c.getResponseMessage();
+      String mime = r.getUrl().getPath() != null && r.getUrl().getPath().endsWith(".json") ? "application/json" : "application/octet-stream";
+      return new WebResourceResponse(mime, null, code, msg == null || msg.isEmpty() ? "OK" : msg, h, in);
+    } catch (Exception e) {
+      return null;
+    }
   }
   private boolean online() {
     ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
