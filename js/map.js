@@ -7,18 +7,19 @@ const M = (() => {
  const ic=(n,s=18)=>`<svg class="i" viewBox="0 0 24 24" style="width:${s}px;height:${s}px">${P[n]}</svg>`;
  const DROP_D='M19 47C19 47 2 30 2 18a17 17 0 0 1 34 0c0 12-17 29-17 29z';
  const DROP=`<svg class="drop" viewBox="0 0 38 48"><path d="${DROP_D}"/></svg>`;
- const ORG_ICON={fw:'flame',rd:'cross',pol:'shield'};
- const ST_ICON={ff:'home',bf:'home',flfw:'plane',rw:'cross',lrs:'heli',pw:'shield',bepo:'users',sek:'target',phs:'heli',wsp:'anchor',kh:'hosp',sfw:'school',srd:'school',spol:'school',superfw:'star',superrd:'star',superpol:'star'};
- const OC={fw:'#d7192d',rd:'#e8590c',pol:'#2563eb'};
+ const OMAP=k=>Object.fromEntries(Object.entries(REG.orgs).map(([o,v])=>[o,v[k]]));
+ const ORG_ICON=OMAP('i');
+ const ST_ICON=REG.stIcon||{ff:'home',bf:'home',flfw:'plane',rw:'cross',lrs:'heli',pw:'shield',bepo:'users',sek:'target',phs:'heli',wsp:'anchor',kh:'hosp',sfw:'school',srd:'school',spol:'school',superfw:'star',superrd:'star',superpol:'star'};
+ const OC=OMAP('c');
  const EMPTY={type:'FeatureCollection',features:[]};
  let amb=null, wxl=null, ambKey='', seen=new Set(), lastCov='', lastRoute=0, coverOrg=null, palKey='', bear={};
 
  /* ---------- Fahrzeug-Silhouetten (Draufsicht, Spitze nach Norden) ---------- */
- const SHAPE_OF={KdoW:'car','KdoW-LNA':'car','KdoW-OrgL':'car',NEF:'car',FuStW:'car',ZivKfz:'car','MEK-ZivKfz':'car',KDD:'car','VU-Dienst':'car',
+ const SHAPE_OF=REG.shape||{KdoW:'car','KdoW-LNA':'car','KdoW-OrgL':'car',NEF:'car',FuStW:'car',ZivKfz:'car','MEK-ZivKfz':'car',KDD:'car','VU-Dienst':'car',
   MTW:'van','ELW 1':'van','ELW 1 (SEG)':'van',KTW:'van','KTW Typ B':'van','MTF-SEG':'van',leBefKw:'van',GruKw:'van','BFE-GruKw':'van',FüKw:'van','SEK-ZF':'van','SEK-MTF':'van',DHuFüKw:'van',KTU:'van',
   RTW:'amb','S-RTW':'amb',NAW:'amb','Baby-NAW':'amb',ITW:'amb','DLK 23/12':'ladder',TMB:'ladder',WLF:'cont','WaWe 10':'cont',Krad:'moto',RTH:'heli',ITH:'heli',Polizeihubschrauber:'heli',MZB:'boat','WSP-Boot':'boat',FLF:'big'};
  const shapeOf = t => SHAPE_OF[t]||(t.startsWith('AB-')?'cont':'truck');
- const VC={fw:{b:'#d7192d',s:'#ffffff',o:'#2b0508'},rd:{b:'#f8fafc',s:'#f97316',o:'#18181b'},pol:{b:'#2563eb',s:'#e5e7eb',o:'#0b1a3a'}};
+ const VC=REG.vc||{fw:{b:'#d7192d',s:'#ffffff',o:'#2b0508'},rd:{b:'#f8fafc',s:'#f97316',o:'#18181b'},pol:{b:'#2563eb',s:'#e5e7eb',o:'#0b1a3a'}};
  const LB='#60a5fa';
  function vehSvg(shape,org,shadow){ const c=shadow?{b:'#000',s:'#000',o:'#000'}:VC[org]; const win=shadow?'#000':'#0f172a', lb=shadow?'#000':LB; let w,h,b;
   const cab=(x,y,ww,hh)=>`<rect x="${x}" y="${y}" width="${ww}" height="${hh}" rx="2.5" fill="${c.b}" stroke="${c.o}" stroke-width=".9"/><rect x="${x+1.3}" y="${y+1.2}" width="${ww-2.6}" height="2.6" rx=".8" fill="${win}" opacity=".85"/><rect x="${x+2}" y="${y+hh-3.2}" width="${ww-4}" height="1.8" rx=".7" fill="${lb}"/>`;
@@ -37,7 +38,7 @@ const M = (() => {
   return {svg:`<svg xmlns="http://www.w3.org/2000/svg" width="${w*2}" height="${h*2}" viewBox="0 0 ${w} ${h}">${b}</svg>`};
  }
  const glyph=(name,x,y,s,col='#fff',sw=2.4)=>`<g transform="translate(${x} ${y}) scale(${s})" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${P[name]||''}</g>`;
- function pinSvg(org,work,wl){ const col={fw:'#d7192d',rd:'#e8590c',pol:'#2563eb',unk:'#71717a'}[org];
+ function pinSvg(org,work,wl){ const col=OC[org]||'#71717a';
   return {svg:`<svg xmlns="http://www.w3.org/2000/svg" width="88" height="104" viewBox="-3 -4 44 52"><path d="${DROP_D}" transform="translate(0 2)" fill="#000" opacity=".35"/><path d="${DROP_D}" fill="${col}" stroke="#fff" stroke-width="1.6"/>${glyph(org==='unk'?'warn':ORG_ICON[org],10.5,8.5,.71)}${work?'<circle cx="31" cy="6" r="5" fill="#facc15" stroke="#fff" stroke-width="1.6"/>':''}${wl?`<rect x="-2" y="-3" width="${wl>1?17:12}" height="12" rx="6" fill="#facc15" stroke="#18181b" stroke-width="1.4"/><text x="${wl>1?6.5:4}" y="6.8" font-family="Arial,sans-serif" font-weight="900" font-size="9" text-anchor="middle" fill="#000">${'!'.repeat(wl)}</text>`:''}</svg>`}; }
  function stnSvg(org,icon,lvl,max,sup,kind){ const bg=kind==='hosp'||kind==='kh'?'#dc2626':sup?'#27272a':'#18181b', st=kind==='hosp'?'#ffffff':sup?'#facc15':OC[org];
   return {svg:`<svg xmlns="http://www.w3.org/2000/svg" width="84" height="84" viewBox="-2 -2 42 42"><rect x="1" y="3" width="34" height="34" rx="9" fill="#000" opacity=".35"/><rect x="1" y="1" width="34" height="34" rx="9" fill="${bg}" stroke="${st}" stroke-width="${sup?3:2.4}"/>${glyph(icon,8,8,.83)}${max>1?`<circle cx="33" cy="33" r="7.5" fill="${lvl>=max?'#facc15':'#ffffff'}" stroke="#18181b" stroke-width="1.6"/><text x="33" y="36.6" font-family="Arial,sans-serif" font-weight="800" font-size="10" text-anchor="middle" fill="#18181b">${lvl}</text>`:''}</svg>`}; }
@@ -198,7 +199,7 @@ const M = (() => {
  const FOOT={bf:[46,32],ff:[30,22],rw:[26,18],pw:[34,24],bepo:[50,34],sek:[34,24],kh:[60,44],flfw:[50,36],lrs:[30,30],phs:[30,30],wsp:[30,20],sfw:[44,30],srd:[40,28],spol:[44,30],superfw:[60,44],superrd:[50,36],superpol:[60,44]};
  function setAmbient(dark,wx){ const k=dark.toFixed(2)+wx; if(!amb||k===ambKey) return; ambKey=k; amb.style.opacity=(dark*.08).toFixed(3); wxl.className='wxl wx-'+wx; GL3D.env.dark=dark; GL3D.env.wx=wx; palette(dark); }
 
- const PROP=[[/Verkehrsunfall|Karambolage|Auffahr|eingeklemmt|Busunfall/,'vu'],[/Baum|Sturm/,'baum'],[/Zugentgleisung|Zugunf|Zugunglück/,'zug']];
+ const PROP=REG.prop||[[/Verkehrsunfall|Karambolage|Auffahr|eingeklemmt|Busunfall/,'vu'],[/Baum|Sturm/,'baum'],[/Zugentgleisung|Zugunf|Zugunglück/,'zug']];
  function sync(h){
   handlers=h; if(!map||!G.S||!map.getSource||!map.getSource('mis')) return; const S=G.S, F=S.settings.filter||{}, on=o=>F[o]!==false; if(!GL3D.origin) GL3D.setOrigin(S.city.ll);
   const W={stations:[],vehicles:[],places:[],fires:[],props:[]};
@@ -215,9 +216,9 @@ const M = (() => {
   if(F.mis!==false) for(const m of S.missions){ if(m.done||m.failed||!on(m.org)) continue; const wl=Math.min(2,m.wl||0), img=`p|${m.org}|${m.work?1:0}|${wl}`; ensure(img);
    const lv=Math.min(5,+(m.kw.match(/\d/)||[1])[0]||1), sz=(m.big?1.25:1)*(1+.06*(lv-2));
    mis.push({type:'Feature',properties:{id:m.id,img,sz:+sz.toFixed(2),ring:m.fresh||m.big?1:0,c:OC[m.org]||'#71717a'},geometry:{type:'Point',coordinates:m.ll}});
-   const fire=m.org==='fw'&&(/^B/.test(m.kw)||/Brand|Feuer/.test(m.name)&&!/Rauchmelder|Fehlalarm/.test(m.name));
+   const fire=REG.isFire?REG.isFire(m):m.org==='fw'&&(/^B/.test(m.kw)||/Brand|Feuer/.test(m.name)&&!/Rauchmelder|Fehlalarm/.test(m.name));
    if(fire){ const pr=m.work?Math.min(1,(S.clock-m.work)/(m.dur*G.MIN*((G.tactics(m)||{cur:{dur:1}}).cur.dur))):0; W.fires.push({id:m.id,ll:m.ll,lv,power:1-pr*.88}); }
-   const pp=PROP.find(([re])=>re.test(m.name)); if(pp) W.props.push({kind:pp[1],ll:m.ll,mid:m.id}); else if(m.org==='pol'&&m.arrived) W.props.push({kind:'pol',ll:m.ll,mid:m.id}); if(m.big) W.props.push({kind:'zelt',ll:m.ll,mid:m.id});
+   const pp=PROP.find(([re])=>re.test(m.name)); if(pp) W.props.push({kind:pp[1],ll:m.ll,mid:m.id}); else if(REG.law.includes(m.org)&&m.arrived) W.props.push({kind:'pol',ll:m.ll,mid:m.id}); if(m.big) W.props.push({kind:'zelt',ll:m.ll,mid:m.id});
    if(!seen.has(m.id)){ seen.add(m.id); if(S.clock-m.t0<3*G.MIN&&window.maplibregl) pop(m); } }
   put('mis',mis);
   // Fahrzeuge: unterwegs, an der Einsatzstelle (stehen dort im Ring) und geparkt vor der Wache

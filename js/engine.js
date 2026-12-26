@@ -3,11 +3,13 @@ const G = (() => {
  const SPEED = 5;                // 1 Sekunde echt = 5 Sekunden Spielzeit
  const MIN = 60000;              // eine Spielminute in Spiel-ms
  const HOUR = 60*MIN, DAYMS = 24*HOUR;
+ const ORGS = Object.keys(REG.orgs), isLaw = o => REG.law.includes(o), NOVEH = REG.noVeh||['kh','sfw','srd','spol'], VOL = REG.vol||['ff'], ROLEN = REG.role||{pat:'FUSTW',amb:'RTW',als:'NEF',alsAlt:'RTH'};
+ const zero = () => Object.fromEntries(ORGS.map(o=>[o,0])), cur = REG.cur||(n=>Math.round(n).toLocaleString('de-DE')+' €');
  const VT = {}; VEHICLES.forEach(v => VT[v[0]] = {short:v[0],name:v[1],org:v[2],group:v[3],crewMin:v[4],crewMax:v[5],price:v[6],lvl:v[7],req:v[8],course:v[9],kenner:v[10],kmh:v[11]});
  const ROLE_OF = {}; for (const [k,[,types]] of Object.entries(ROLES)) for (const t of types) (ROLE_OF[t] = ROLE_OF[t] || []).push(k);
  const COURSE = {}; COURSES.forEach(c => COURSE[c[0]] = {name:c[0],org:c[1],min:c[2],cost:c[3],pre:c[4]});
  const DEF_SET = {sound:true,speed:1,autoHosp:false,autoHire:true,buildings3d:true,siren:true,blue:true,sort:'neu',fem:false};
- const DEF_FILTER = {fw:true,rd:true,pol:true,mis:true,stn:true,veh:true,hosp:true,open:false};
+ const DEF_FILTER = {...Object.fromEntries(ORGS.map(o=>[o,true])),mis:true,stn:true,veh:true,hosp:true,open:false};
  let MISSIONS = [];
  let S = null, slot = 1, listeners = [], last = 0, routeCache = {}, geoQueue = [], geoBusy = false, online = false;
  const rnd = (a,b) => a + Math.random()*(b-a), ri = (a,b) => Math.floor(rnd(a,b+1)), pick = a => a[Math.floor(Math.random()*a.length)];
@@ -25,7 +27,7 @@ const G = (() => {
  const clockStr = t => { if(!S) { const m=Math.floor(t/MIN)+8*60; return pad(Math.floor(m/60)%24)+':'+pad(m%60); } const d=gdate(t); return pad(d.getHours())+':'+pad(d.getMinutes()); };
  const day = t => Math.floor((t/MIN+8*60)/1440)+1;
  const WD = ['So','Mo','Di','Mi','Do','Fr','Sa'];
- const dateStr = (t,long) => { const d=gdate(t); return (long?['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'][d.getDay()]+', ':WD[d.getDay()]+', ')+pad(d.getDate())+'.'+pad(d.getMonth()+1)+'.'+(long?d.getFullYear():''); };
+ const dateStr = (t,long) => { const d=gdate(t); if(REG.date) return REG.date(d,long); return (long?['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'][d.getDay()]+', ':WD[d.getDay()]+', ')+pad(d.getDate())+'.'+pad(d.getMonth()+1)+'.'+(long?d.getFullYear():''); };
  const hourF = () => { const d=gdate(); return d.getHours()+d.getMinutes()/60; };
  function sun(){ const d=gdate(), y0=new Date(d.getFullYear(),0,1), doy=(d-y0)/DAYMS; const len=12+4.3*Math.cos(2*Math.PI*(doy-172)/365); const summer=d.getTimezoneOffset()<new Date(d.getFullYear(),0,1).getTimezoneOffset(); const noon=12.4+(summer?1:0); return {rise:noon-len/2,set:noon+len/2}; }
  function daylight(){ const h=hourF(), {rise,set}=sun(); let dark=0; if(h<12) dark=(rise+.25-h)/1.25; else dark=(h-(set-.25))/1.25; dark=Math.max(0,Math.min(1,dark)); return {dark,night:dark>.75,phase:dark>.75?'Nacht':dark>0?(h<12?'Morgendämmerung':'Abenddämmerung'):'Tag',rise,set}; }
@@ -33,19 +35,19 @@ const G = (() => {
  const xpNeed = l => 400*l + 150*l*l;
 
  /* ---------- Wetter ---------- */
- const WX = {klar:{n:'Klar',i:'sun',v:1},wolken:{n:'Bewölkt',i:'cloud',v:1},regen:{n:'Regen',i:'rain',v:.92},gewitter:{n:'Gewitter',i:'bolt',v:.88},sturm:{n:'Sturm',i:'wind',v:.86},nebel:{n:'Nebel',i:'fog',v:.82},glatt:{n:'Glätte',i:'snow',v:.7},schnee:{n:'Schneefall',i:'snow',v:.76},hitze:{n:'Hitze',i:'sun',v:1}};
- const WX_SEASON = m => m===12||m===1||m===2?{klar:3,wolken:3,regen:2,nebel:2,glatt:2,schnee:2,sturm:1}:m===11||m===3?{klar:3,wolken:3,regen:3,nebel:2,sturm:2,glatt:1}:m>=6&&m<=8?{klar:5,wolken:2,regen:1,gewitter:2,hitze:3,sturm:.5}:{klar:4,wolken:3,regen:3,nebel:1,sturm:1,gewitter:1};
- const WX_MISSION = {glatt:[/Verkehrsunfall|Glätte|Karambolage|Auffahr|Sturz|Fraktur|\bVU\b/i,3],schnee:[/Verkehrsunfall|Glätte|Sturz|Dach|\bVU\b/i,2.2],regen:[/Verkehrsunfall|Keller|Wasser|Unwetter|\bVU\b/i,1.8],gewitter:[/Blitz|Keller|Wasser|Baum|Unwetter|Brand/i,2.2],sturm:[/Baum|Dach|Sturm|Ast|Gerüst|Unwetter|Oberleitung/i,3.5],hitze:[/Wald|Flächen|Vegetation|Feld|Böschung|Kreislauf|Hitze|Kollaps|Badeunfall|Ertrink|VEG/i,3],nebel:[/Verkehrsunfall|Auffahr|\bVU\b/i,2]};
- const WX_BIG = [[/Glätte/,['glatt','schnee','nebel']],[/Sturm/,['sturm','gewitter']],[/Waldbrand/,['hitze']],[/Hochwasser/,['regen','gewitter']]];
+ const WX = REG.WX||{klar:{n:'Klar',i:'sun',v:1},wolken:{n:'Bewölkt',i:'cloud',v:1},regen:{n:'Regen',i:'rain',v:.92},gewitter:{n:'Gewitter',i:'bolt',v:.88},sturm:{n:'Sturm',i:'wind',v:.86},nebel:{n:'Nebel',i:'fog',v:.82},glatt:{n:'Glätte',i:'snow',v:.7},schnee:{n:'Schneefall',i:'snow',v:.76},hitze:{n:'Hitze',i:'sun',v:1}};
+ const WX_SEASON = REG.wxSeason?m=>REG.wxSeason(m,S.state):m => m===12||m===1||m===2?{klar:3,wolken:3,regen:2,nebel:2,glatt:2,schnee:2,sturm:1}:m===11||m===3?{klar:3,wolken:3,regen:3,nebel:2,sturm:2,glatt:1}:m>=6&&m<=8?{klar:5,wolken:2,regen:1,gewitter:2,hitze:3,sturm:.5}:{klar:4,wolken:3,regen:3,nebel:1,sturm:1,gewitter:1};
+ const WX_MISSION = REG.wxMission||{glatt:[/Verkehrsunfall|Glätte|Karambolage|Auffahr|Sturz|Fraktur|\bVU\b/i,3],schnee:[/Verkehrsunfall|Glätte|Sturz|Dach|\bVU\b/i,2.2],regen:[/Verkehrsunfall|Keller|Wasser|Unwetter|\bVU\b/i,1.8],gewitter:[/Blitz|Keller|Wasser|Baum|Unwetter|Brand/i,2.2],sturm:[/Baum|Dach|Sturm|Ast|Gerüst|Unwetter|Oberleitung/i,3.5],hitze:[/Wald|Flächen|Vegetation|Feld|Böschung|Kreislauf|Hitze|Kollaps|Badeunfall|Ertrink|VEG/i,3],nebel:[/Verkehrsunfall|Auffahr|\bVU\b/i,2]};
+ const WX_BIG = REG.wxBig||[[/Glätte/,['glatt','schnee','nebel']],[/Sturm/,['sturm','gewitter']],[/Waldbrand/,['hitze']],[/Hochwasser/,['regen','gewitter']]];
  const TEMP = [2,3,7,12,16,19,21,21,17,12,7,3];
  function wxPick(){ const w=WX_SEASON(gdate().getMonth()+1); const tot=Object.values(w).reduce((a,b)=>a+b,0); let r=Math.random()*tot; for(const [k,v] of Object.entries(w)){ r-=v; if(r<=0) return k; } return 'klar'; }
  function setWeather(k,hours){ const prev=S.weather&&S.weather.k; S.weather={k,until:S.clock+(hours??rnd(3,9))*HOUR}; if(prev&&prev!==k){ radio('Leitstelle','ls',2,`Wetterlage: ${WX[k].n}.${WX[k].v<1?' Anfahrtszeiten verlängern sich.':''}`); emit('weather',S.weather); } }
- function weather(){ const k=S.weather.k, w=WX[k]; const d=gdate(); const base=TEMP[d.getMonth()]+({hitze:12,glatt:-5,schnee:-4,nebel:-2,klar:1,regen:-1,gewitter:3}[k]||0)-(daylight().night?4:0); return {k,n:w.n,i:w.i,v:w.v,temp:Math.round(k==='glatt'||k==='schnee'?Math.min(base,0):base)}; }
+ function weather(){ const k=S.weather.k, w=WX[k]; const d=gdate(); const base=(REG.temp?REG.temp(d.getMonth(),S.state):TEMP[d.getMonth()])+({hitze:12,glatt:-5,schnee:-4,nebel:-2,klar:1,regen:-1,gewitter:3}[k]||0)-(daylight().night?4:0); return {k,n:w.n,i:w.i,v:w.v,temp:Math.round(k==='glatt'||k==='schnee'?Math.min(base,0):base)}; }
 
  /* ---------- Kalender und Veranstaltungen ---------- */
  function easter(y){ const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1; return new Date(y,mo-1,da); }
  const EV_CACHE = {};
- function eventsYear(y){ const key=y+'|'+S.city.name+'|'+S.state; if(EV_CACHE[key]) return EV_CACHE[key];
+ function eventsYear(y){ const key=y+'|'+S.city.name+'|'+S.state; if(EV_CACHE[key]) return EV_CACHE[key]; if(REG.events) return EV_CACHE[key]=REG.events(y,{state:S.state,city:S.city.name,hs:hashInt(S.city.name),easter,HOUR}).sort((a,b)=>a.from-b.from);
   const st=S.state, city=S.city.name, E=[], hs=hashInt(city), D=(m,d,h=0,mi=0)=>new Date(y,m-1,d,h,mi).getTime(), e=easter(y), ed=(off,h)=>{ const d=new Date(e); d.setDate(d.getDate()+off); d.setHours(h,0,0,0); return d.getTime(); };
   E.push({id:'silvester',n:'Silvester',from:D(12,31,18),to:D(12,31,23,59)+5*HOUR,rate:2.2,share:.65,desc:'Feuerwerk: viele Brände, Verletzte und Einsätze für die Polizei'});
   E.push({id:'weihnachten',n:'Weihnachten',from:D(12,24,15),to:D(12,26,23,59),rate:1,share:.25,desc:'Christbaumbrände und Familienstreit'});
@@ -63,7 +65,7 @@ const G = (() => {
    const f=new Date(d); f.setHours(14,0,0,0); E.push({id:'fussball',n:'Fußball-Heimspiel',from:f.getTime(),to:f.getTime()+4.5*HOUR,rate:1.15,share:.18,desc:'Anstoß 15:30 Uhr, An- und Abreise der Fans',center:true}); }
   E.forEach(x=>{ if(['weihnachtsmarkt','karneval'].includes(x.id)) x.center=true; });
   return EV_CACHE[key]=E.sort((a,b)=>a.from-b.from); }
- const EV_TYPES = ['silvester','karneval','stadtfest','weihnachtsmarkt','weihnachten','fussball','marathon','halloween','osterfeuer','maitanz'];
+ const EV_TYPES = REG.evTypes||['silvester','karneval','stadtfest','weihnachtsmarkt','weihnachten','fussball','marathon','halloween','osterfeuer','maitanz'];
  let evMemo={k:-1,v:[]};
  function activeEvents(){ if(!S) return []; const k=Math.floor((S.clock+(S.tOff||0))/MIN); if(evMemo.k===k&&evMemo.s===S) return evMemo.v; const t=gdate().getTime(), y=gdate().getFullYear(), h=gdate().getHours();
   const v=[...eventsYear(y-1),...eventsYear(y)].filter(e=>t>=e.from&&t<e.to&&(!e.hours||(h>=e.hours[0]&&h<e.hours[1])));
@@ -79,12 +81,12 @@ const G = (() => {
   return {f,n,sig:1-(1-Math.min(1,f))/2*(f<1?1:0)+(f>1?f-1:0)}; }
 
  /* ---------- Echte Orte aus OpenStreetMap ---------- */
- const POI_V=2, POI_Q=[['wache_fw','nwr[amenity=fire_station]',60],['wache_pol','nwr[amenity=police]',40],['wache_rd','nwr[emergency=ambulance_station]',40],['bahnhof','nwr[railway=station]',30],['autobahn','way[highway=motorway]',60],['industrie','way[landuse=industrial]',40],['altenheim','nwr[amenity=nursing_home]',25],['altenheim','nwr[social_facility=nursing_home]',25],
+ const POI_V=REG.poiV||2, POI_Q=REG.poiQ||[['wache_fw','nwr[amenity=fire_station]',60],['wache_pol','nwr[amenity=police]',40],['wache_rd','nwr[emergency=ambulance_station]',40],['bahnhof','nwr[railway=station]',30],['autobahn','way[highway=motorway]',60],['industrie','way[landuse=industrial]',40],['altenheim','nwr[amenity=nursing_home]',25],['altenheim','nwr[social_facility=nursing_home]',25],
   ['schule','nwr[amenity=school]',35],['kita','nwr[amenity=kindergarten]',30],['einkauf','nwr[shop=mall]',15],['supermarkt','nwr[shop=supermarket]',40],['nacht','nwr[amenity~"^(bar|pub|nightclub)$"]',40],
   ['wald','way[landuse=forest]',30],['feld','way[landuse=farmland]',30],['wasser','way[waterway=river]',30],['see','nwr[natural=water]',25],['tankstelle','nwr[amenity=fuel]',30],['bank','nwr[amenity=bank]',25],['juwelier','nwr[shop=jewelry]',15],
   ['flughafen','nwr[aeroway=aerodrome]',5],['stadion','nwr[leisure=stadium]',8],['krankenhaus','nwr[amenity=hospital]',25],['hotel','nwr[tourism=hotel]',20],['kirche','nwr[amenity=place_of_worship]',20],['bauernhof','nwr[landuse=farmyard]',25],['schwimmbad','nwr[leisure=water_park]',8],['schwimmbad','nwr[leisure=sports_centre][sport=swimming]',8],['sporthalle','nwr[leisure=sports_centre]',15],['disko','nwr[amenity=nightclub]',15]];
- const POI_NAME={wache_fw:'Feuerwache',wache_pol:'Polizeiwache',wache_rd:'Rettungswache',bahnhof:'Bahnhof',autobahn:'Autobahn',industrie:'Industriegebiet',altenheim:'Seniorenheim',schule:'Schule',kita:'Kindertagesstätte',einkauf:'Einkaufszentrum',supermarkt:'Supermarkt',nacht:'Gaststätte',wald:'Waldgebiet',feld:'Feld',wasser:'Fluss',see:'See',tankstelle:'Tankstelle',bank:'Bank',juwelier:'Juwelier',flughafen:'Flugplatz',stadion:'Stadion',krankenhaus:'Krankenhaus',hotel:'Hotel',kirche:'Kirche',bauernhof:'Hof',schwimmbad:'Schwimmbad',sporthalle:'Sporthalle',disko:'Diskothek'};
- const POI_MAP=[[/Autobahn|Karambolage|\bBAB\b/,['autobahn']],[/Bahnhof|Zug|Gleis|S-Bahn|Bahndamm|Bahnsteig/,['bahnhof']],[/Flugzeug|Flughafen|Notlandung/,['flughafen']],[/Stadion|Fußball|Fanblock|Fangruppen/,['stadion']],
+ const POI_NAME=REG.poiName||{wache_fw:'Feuerwache',wache_pol:'Polizeiwache',wache_rd:'Rettungswache',bahnhof:'Bahnhof',autobahn:'Autobahn',industrie:'Industriegebiet',altenheim:'Seniorenheim',schule:'Schule',kita:'Kindertagesstätte',einkauf:'Einkaufszentrum',supermarkt:'Supermarkt',nacht:'Gaststätte',wald:'Waldgebiet',feld:'Feld',wasser:'Fluss',see:'See',tankstelle:'Tankstelle',bank:'Bank',juwelier:'Juwelier',flughafen:'Flugplatz',stadion:'Stadion',krankenhaus:'Krankenhaus',hotel:'Hotel',kirche:'Kirche',bauernhof:'Hof',schwimmbad:'Schwimmbad',sporthalle:'Sporthalle',disko:'Diskothek'};
+ const POI_MAP=REG.poiMap||[[/Autobahn|Karambolage|\bBAB\b/,['autobahn']],[/Bahnhof|Zug|Gleis|S-Bahn|Bahndamm|Bahnsteig/,['bahnhof']],[/Flugzeug|Flughafen|Notlandung/,['flughafen']],[/Stadion|Fußball|Fanblock|Fangruppen/,['stadion']],
   [/Krankenhaus|zwischen Kliniken/,['krankenhaus']],[/Altenheim|Pflegeheim|Senioren/,['altenheim']],[/Kindergarten|Kita/,['kita']],[/Schule/,['schule']],[/Einkaufszentrum|Kaufhaus/,['einkauf','supermarkt']],[/Supermarkt|Ladendiebstahl(?! in der Tankstelle)/,['supermarkt','einkauf']],
   [/Tankstelle/,['tankstelle']],[/Bank/,['bank']],[/Juwelier/,['juwelier']],[/Diskothek|Disko|Club/,['disko','nacht']],[/Kneipe|Gaststätte|Schlägerei|Randale/,['nacht']],[/Industrie|Fabrik|Chemie|Gefahrgut|Lagerhalle|Gewerbe/,['industrie']],
   [/Waldbrand|Wald/,['wald']],[/Flächenbrand|Feldbrand|Böschung|Vegetation|Feld/,['feld','wald']],[/Badesee|See\b|Eis eingebrochen/,['see','wasser']],[/Fluss|im Wasser|Boot|Schiff|Hochwasser|Ertrink/,['wasser','see']],[/Hotel/,['hotel']],[/Kirche/,['kirche']],[/Scheune|Bauernhof|Stall|Landwirtschaft/,['bauernhof','feld']],[/Schwimmbad|Freibad|Hallenbad/,['schwimmbad']],[/Sporthalle|Turnhalle/,['sporthalle']]];
@@ -98,40 +100,40 @@ const G = (() => {
    for(const e of j.elements||[]){ const t=e.tags||{}, ll=e.center?[e.center.lon,e.center.lat]:e.lon!=null?[e.lon,e.lat]:null; if(!ll) continue; const cat=poiCatOf(t); if(!cat) continue;
     list.push([cat,+ll[0].toFixed(5),+ll[1].toFixed(5),(t.name||t.ref||t.operator||'').slice(0,60),cat==='autobahn'?(t.ref||''):'']); }
    S.poi={v:POI_V,at:Date.now(),ll:a.ll,r:a.r,list}; realHospitals(); save(); emit('poi',S.poi); poiBusy=false; return true; }catch(e){ poiBusy=false; return false; } }
- function poiCatOf(t){ if(t.amenity==='fire_station') return 'wache_fw'; if(t.amenity==='police') return 'wache_pol'; if(t.emergency==='ambulance_station') return 'wache_rd'; if(t.railway==='station') return 'bahnhof'; if(t.highway==='motorway') return 'autobahn'; if(t.landuse==='industrial') return 'industrie'; if(t.amenity==='nursing_home'||t.social_facility==='nursing_home') return 'altenheim';
+ function poiCatOf(t){ if(REG.poiCat) return REG.poiCat(t); if(t.amenity==='fire_station') return 'wache_fw'; if(t.amenity==='police') return 'wache_pol'; if(t.emergency==='ambulance_station') return 'wache_rd'; if(t.railway==='station') return 'bahnhof'; if(t.highway==='motorway') return 'autobahn'; if(t.landuse==='industrial') return 'industrie'; if(t.amenity==='nursing_home'||t.social_facility==='nursing_home') return 'altenheim';
   if(t.amenity==='school') return 'schule'; if(t.amenity==='kindergarten') return 'kita'; if(t.shop==='mall') return 'einkauf'; if(t.shop==='supermarket') return 'supermarkt'; if(t.amenity==='nightclub') return 'disko'; if(['bar','pub'].includes(t.amenity)) return 'nacht';
   if(t.landuse==='forest') return 'wald'; if(t.landuse==='farmland') return 'feld'; if(t.waterway==='river') return 'wasser'; if(t.natural==='water') return 'see'; if(t.amenity==='fuel') return 'tankstelle'; if(t.amenity==='bank') return 'bank'; if(t.shop==='jewelry') return 'juwelier';
   if(t.aeroway==='aerodrome') return 'flughafen'; if(t.leisure==='stadium') return 'stadion'; if(t.amenity==='hospital') return 'krankenhaus'; if(t.tourism==='hotel') return 'hotel'; if(t.amenity==='place_of_worship') return 'kirche'; if(t.landuse==='farmyard') return 'bauernhof';
   if(t.leisure==='water_park'||t.sport==='swimming') return 'schwimmbad'; if(t.leisure==='sports_centre') return 'sporthalle'; return null; }
  function poiFor(tpl,org){ if(!S.poi||!S.poi.list.length) return null; const cats=poiCats(tpl); if(!cats) return null; const base=S.stations.filter(s=>HOSTS[stType(s).org].includes(s.type));
   for(const c of cats){ const ok=S.poi.list.filter(p=>p[0]===c&&base.some(s=>km(s.ll,[p[1],p[2]])<12)); if(ok.length) return pick(ok); } return null; }
- function poiLabel(p){ const n=p[3]; if(p[0]==='autobahn') return n&&/^A ?\d/.test(n)?n.replace(/^A(\d)/,'A $1'):p[4]||'Autobahn'; if(!n) return POI_NAME[p[0]]; return /^(Bahnhof|Hbf)/.test(n)||n.includes(POI_NAME[p[0]])?n:n; }
+ function poiLabel(p){ const n=p[3]; if(REG.poiLabel) return REG.poiLabel(p,POI_NAME); if(p[0]==='autobahn') return n&&/^A ?\d/.test(n)?n.replace(/^A(\d)/,'A $1'):p[4]||'Autobahn'; if(!n) return POI_NAME[p[0]]; return /^(Bahnhof|Hbf)/.test(n)||n.includes(POI_NAME[p[0]])?n:n; }
  /* echte Wachen aus OpenStreetMap, nächste zuerst, bereits genutzte Standorte ausgenommen */
- function realStations(org,near){ if(!S.poi) return []; return S.poi.list.filter(p=>p[0]==='wache_'+org&&!S.stations.some(s=>km(s.ll,[p[1],p[2]])<.12)).map(p=>({name:p[3]||POI_NAME[p[0]],ll:[p[1],p[2]],d:km(near||S.city.ll,[p[1],p[2]])})).sort((a,b)=>a.d-b.d); }
+ function realStations(org,near,type){ if(!S.poi) return []; return S.poi.list.filter(p=>(p[0]==='wache_'+org||(REG.stnFit&&REG.stnFit(p,org,type)))&&!S.stations.some(s=>km(s.ll,[p[1],p[2]])<.12)).map(p=>({name:p[3]||POI_NAME[p[0]],ll:[p[1],p[2]],d:km(near||S.city.ll,[p[1],p[2]])})).sort((a,b)=>a.d-b.d); }
  function realHospitals(){ if(!S.poi) return; const used=new Set(S.vehicles.map(v=>v.dest)); const gen=S.hospitals.filter(h=>!h.own&&!h.real&&!used.has(h.id)); if(S.realH||!gen.length) return;
-  const cand=S.poi.list.filter(p=>p[0]==='krankenhaus'&&p[3]&&!/Tagesklinik|Praxis|Ambulanz|Hospiz|Reha|Psychosomat/i.test(p[3])).map(p=>({p,d:km(S.city.ll,[p[1],p[2]])})).filter(x=>x.d<20).sort((a,b)=>a.d-b.d);
+  const cand=S.poi.list.filter(p=>p[0]==='krankenhaus'&&p[3]&&!(REG.noHosp||/Tagesklinik|Praxis|Ambulanz|Hospiz|Reha|Psychosomat/i).test(p[3])).map(p=>({p,d:km(S.city.ll,[p[1],p[2]])})).filter(x=>x.d<20).sort((a,b)=>a.d-b.d);
   const seen=new Set(), pickH=[]; for(const x of cand){ const k=x.p[3].toLowerCase(); if(seen.has(k)) continue; seen.add(k); pickH.push(x.p); if(pickH.length>=5) break; } if(pickH.length<2) return;
   const all=Object.keys(Object.fromEntries(STATION_TYPES.kh.ext)), base=['Innere Medizin','Chirurgie','Unfallchirurgie'];
   S.hospitals=S.hospitals.filter(h=>h.own||h.real||used.has(h.id));
-  for(const p of pickH){ const n=p[3]; let dep=/Universität|Uniklinik/i.test(n)?all.slice():/Kinder/i.test(n)?['Kinderklinik','Chirurgie','Innere Medizin']:/Psychiatr/i.test(n)?['Psychiatrie']:/Klinikum/i.test(n)?base.concat(['Kardiologie','Neurologie','Intensivstation','Geburtshilfe']):base.concat(pick([['Geburtshilfe'],['Kardiologie'],['Neurologie'],['Geriatrie']].filter(x=>all.includes(x[0])))||[]);
+  for(const p of pickH){ const n=p[3]; let dep=REG.hospDep?REG.hospDep(n,all,pick):/Universität|Uniklinik/i.test(n)?all.slice():/Kinder/i.test(n)?['Kinderklinik','Chirurgie','Innere Medizin']:/Psychiatr/i.test(n)?['Psychiatrie']:/Klinikum/i.test(n)?base.concat(['Kardiologie','Neurologie','Intensivstation','Geburtshilfe']):base.concat(pick([['Geburtshilfe'],['Kardiologie'],['Neurologie'],['Geriatrie']].filter(x=>all.includes(x[0])))||[]);
    dep=[...new Set(dep.filter(d=>all.includes(d)))]; const h={id:uid('h'),name:n,ll:[p[1],p[2]],dep,own:false,real:true}; initBeds(h); S.hospitals.push(h); }
   S.realH=true; radio('Leitstelle','ls',2,`Echte Krankenhäuser übernommen: ${pickH.map(p=>p[3]).join(', ')}.`); emit('stations'); }
 
  /* ---------- Krankenhausbetten ---------- */
- function initBeds(h){ h.beds={}; const big=/Universität|Uniklinik|Klinikum/i.test(h.name); for(const d of h.dep) h.beds[d]=h.own?0:(big?ri(6,10):ri(3,6)); h.occ=h.occ||[]; }
+ function initBeds(h){ h.beds={}; const big=(REG.bigHosp||/Universität|Uniklinik|Klinikum/i).test(h.name); for(const d of h.dep) h.beds[d]=h.own?0:(big?ri(6,10):ri(3,6)); h.occ=h.occ||[]; }
  function bedCap(h,d){ if(h.own){ const s=st(h.id); return s?4*s.lvl:4; } return (h.beds&&h.beds[d])||0; }
  function bedFree(h,d){ if(!h.dep.includes(d)) return 0; const used=(h.occ||[]).filter(o=>o.dep===d&&o.until>S.clock).length+S.vehicles.filter(v=>v.dest===h.id&&v.fms===7&&v.patient&&v.patient.dep===d).length; return Math.max(0,bedCap(h,d)-used); }
  function hospOptions(v){ const p=v.patient; return S.hospitals.map(h=>({h,d:km(v.ll,h.ll),fit:h.dep.includes(p.dep),free:bedFree(h,p.dep)})).sort((a,b)=>((b.fit&&b.free>0)-(a.fit&&a.free>0))||(b.fit-a.fit)||a.d-b.d); }
 
  /* ---------- Taktik vor Ort ---------- */
- const TAC={
+ const TAC=REG.tac||{
   fire:[{id:'innen',n:'Innenangriff',d:'Trupps unter Atemschutz gehen ins Gebäude.',dur:1,pay:1,req:'atem'},{id:'riegel',n:'Innenangriff mit Riegelstellung',d:'Zusätzlich hält die Drehleiter die Ausbreitung auf.',dur:.8,pay:1.1,req:'atem+dl'},{id:'aussen',n:'Außenangriff',d:'Löschen von außen, niemand geht ins Gebäude. Dauert länger, mehr Schaden.',dur:1.5,pay:.85}],
   th:[{id:'schonend',n:'Patientenorientierte Rettung',d:'Schonende Rettung, Standard.',dur:1,pay:1},{id:'gross',n:'Große Rettungsöffnung',d:'Dach abnehmen, viel Platz für den Rettungsdienst.',dur:1.3,pay:1.1,req:'rw'},{id:'sofort',n:'Sofortrettung',d:'So schnell wie möglich raus, nur bei Lebensgefahr.',dur:.7,pay:1,req:'na'}],
   rd:[{id:'std',n:'Standardversorgung',d:'Versorgung nach Leitlinie.',dur:1,pay:1,trans:1},{id:'stay',n:'Stay and play',d:'Gründliche Versorgung vor Ort, der Patient kommt stabiler in die Klinik.',dur:1.25,pay:1,trans:1.25},{id:'load',n:'Load and go',d:'Schnell einladen und los.',dur:.6,pay:1,trans:.85}],
   pol:[{id:'std',n:'Standard',d:'Lage klären, Personalien, Anzeige.',dur:1,pay:1},{id:'deesk',n:'Deeskalation',d:'Ruhig reden, kein Zwang. Dauert länger, wird besser vergütet.',dur:1.35,pay:1.12},{id:'zugriff',n:'Sofortiger Zugriff',d:'Schnell festnehmen, braucht einen Streifenwagen mehr als gefordert.',dur:.6,pay:1,req:'plus1'}]};
- function tacKind(m){ if(m.org==='fw') return /^B/.test(m.kw)||/Brand|Feuer/.test(m.name)?'fire':/^(TH|VU)/.test(m.kw)||/Verkehrsunfall|eingeklemmt/.test(m.name)?'th':null; if(m.org==='rd') return m.patients.length?'rd':null; if(m.org==='pol') return 'pol'; return null; }
+ function tacKind(m){ if(REG.tacKind) return REG.tacKind(m); if(m.org==='fw') return /^B/.test(m.kw)||/Brand|Feuer/.test(m.name)?'fire':/^(TH|VU)/.test(m.kw)||/Verkehrsunfall|eingeklemmt/.test(m.name)?'th':null; if(m.org==='rd') return m.patients.length?'rd':null; if(m.org==='pol') return 'pol'; return null; }
  function tacReq(m,req){ if(!req) return ''; const vs=m.sent.map(veh).filter(Boolean), crew=vs.flatMap(v=>(v.crew||[]).map(person)).filter(Boolean);
-  const atem=crew.filter(p=>p.courses.includes('Atemschutz')).length>=2||vs.some(v=>v.ext&&VT[v.type].org==='fw'), has=r=>vs.some(v=>ROLES[r]&&ROLES[r][1].includes(v.type));
+  if(REG.tacReq) return REG.tacReq(m,req,vs,crew,ROLES,VT); const atem=crew.filter(p=>p.courses.includes('Atemschutz')).length>=2||vs.some(v=>v.ext&&VT[v.type].org==='fw'), has=r=>vs.some(v=>ROLES[r]&&ROLES[r][1].includes(v.type));
   for(const q of req.split('+')){ if(q==='atem'&&!atem) return 'Mindestens 2 Atemschutzgeräteträger unter den alarmierten Kräften'; if(q==='dl'&&!has('DL')) return 'Drehleiter alarmieren'; if(q==='rw'&&!has('RW')&&!has('HLF')) return 'Rüstwagen oder HLF alarmieren';
    if(q==='na'&&!m.patients.some(p=>p.na)) return 'Nur wenn ein Notarztpatient eingeklemmt ist'; if(q==='plus1'&&(m.pris<1||vs.filter(v=>VT[v.type].org==='pol').length<(m.need.FUSTW||1)+1)) return m.pris<1?'Nur wenn es Tatverdächtige gibt':'Einen Streifenwagen mehr alarmieren'; } return ''; }
  function tactics(m){ const k=tacKind(m); if(!k) return null; const opts=TAC[k].map(o=>Object.assign({},o,{why:tacReq(m,o.req)})); const def=opts.find(o=>!o.why)||opts[opts.length-1]; let cur=opts.find(o=>o.id===m.tac&&!o.why)||def; return {kind:k,opts,cur,def}; }
@@ -150,7 +152,7 @@ const G = (() => {
   return {stars,score:sc,parts,mult:{1:.8,2:.9,3:1,4:1.1,5:1.2}[stars]}; }
 
  /* ---------- Gebietsabdeckung ---------- */
- const COVER_T={fw:10,rd:12,pol:15}, COVER_ROLE={fw:['LF','HLF'],rd:['RTW'],pol:['FUSTW']};
+ const COVER_T=REG.coverT||{fw:10,rd:12,pol:15}, COVER_ROLE=REG.coverRole||{fw:['LF','HLF'],rd:['RTW'],pol:['FUSTW']};
  const coverTypes = org => new Set(COVER_ROLE[org].flatMap(r=>ROLES[r][1]));
  let covMemo={k:''};
  function coverage(org){ const k=org+'|'+Math.floor(S.clock/(MIN/2))+'|'+S.vehicles.length+'|'+S.stations.length; if(covMemo.k===k) return covMemo.v;
@@ -161,7 +163,7 @@ const G = (() => {
   const cells=[]; for(let y=y0;y<y0+h/110.57;y+=dy) for(let x=x0;x<x0+w/kx;x+=dx){ const c=[x+dx/2,y+dy/2]; if(!host.some(s=>km(s.ll,c)<=pad)) continue; let best=99, n=0; for(const u of units){ const t=km(u.ll,c)*1.35/u.kmh*60; if(t<best) best=t; if(t<=COVER_T[org]) n++; } cells.push({x,y,dx,dy,c,eta:best,n}); }
   const ok=cells.filter(c=>c.eta<=COVER_T[org]).length; const v={org,cells,pct:cells.length?ok/cells.length:1,limit:COVER_T[org],units:units.length,cellKm:cell}; covMemo={k,v}; return v; }
  function coverSuggest(org){ const cv=coverage(org); if(!cv) return null; const types=coverTypes(org), un=cv.cells.filter(c=>c.eta>cv.limit); if(!un.length) return null;
-  const targets=S.stations.filter(s=>!['kh','sfw','srd','spol'].includes(s.type)&&!isSuper(s)); let best=null;
+  const targets=S.stations.filter(s=>!NOVEH.includes(s.type)&&!isSuper(s)&&stType(s).org===org); let best=null;
   for(const v of S.vehicles.filter(v=>!v.ext&&types.has(v.type)&&v.fms===2&&!crewIssue(v)&&!v.post)){ const sp=VT[v.type].kmh*traffic().sig*weather().v;
    const loss=cv.cells.filter(c=>c.n===1&&km(v.ll,c.c)*1.35/sp*60<=cv.limit).length;
    for(const t of targets){ if(t.id===v.st||km(t.ll,v.ll)<1.5) continue; const gain=un.filter(c=>km(t.ll,c.c)*1.35/sp*60<=cv.limit).length; const sc=gain-loss; if(sc>0&&(!best||sc>best.sc)) best={v,t,sc,gain,loss}; } }
@@ -171,23 +173,23 @@ const G = (() => {
   v.post=sid; v.fms=1; radio(v.call,VT[v.type].org,1,`Standortverlegung nach ${s.name}.`); await routeTo(v,s.ll,false,{fn:'post'}); emit('vehicles'); save(); }
  async function unpost(vid){ const v=veh(vid); if(!v||!v.post) return; if(v.fms!==2&&v.fms!==1) throw new Error('Erst nach dem Einsatz möglich'); v.post=null; v.fms=1; radio(v.call,VT[v.type].org,1,'Rückverlegung zur Heimatwache.'); await routeTo(v,st(v.st).ll,false,{fn:'home'}); emit('vehicles'); save(); }
  /* ---------- Streifenfahrten ---------- */
- const PATROL_TYPES=['FuStW','ZivKfz','Krad','DHuFüKw','VU-Dienst'];
- function hotspots(){ const out=[], pol=S.stations.filter(s=>stType(s).org==='pol'&&HOSTS.pol.includes(s.type)); if(!pol.length) return out;
+ const PATROL_TYPES=REG.patrol||['FuStW','ZivKfz','Krad','DHuFüKw','VU-Dienst'];
+ function hotspots(){ const out=[], pol=S.stations.filter(s=>isLaw(stType(s).org)&&HOSTS[stType(s).org].includes(s.type)); if(!pol.length) return out;
   const near=ll=>Math.min(...pol.map(s=>km(s.ll,ll)));
   // Brennpunkte aus den letzten Polizeieinsätzen (1-km-Raster, mindestens 3 Einsätze)
   const cell={}; for(const h of S.polHist||[]){ const k=Math.round(h[0]*70)+':'+Math.round(h[1]*110); (cell[k]=cell[k]||[]).push(h); }
   Object.values(cell).filter(a=>a.length>=3).sort((a,b)=>b.length-a.length).slice(0,4).forEach(a=>{ const ll=[a.reduce((x,h)=>x+h[0],0)/a.length,a.reduce((x,h)=>x+h[1],0)/a.length]; out.push({name:'Brennpunkt '+(a[a.length-1][2]||''),ll,kind:'Brennpunkt',n:a.length}); });
-  if(S.poi) for(const c of ['bahnhof','nacht','disko','einkauf','stadion']) S.poi.list.filter(p=>p[0]===c&&p[3]).slice(0,4).forEach(p=>out.push({name:poiLabel(p),ll:[p[1],p[2]],kind:POI_NAME[p[0]]}));
+  if(S.poi) for(const c of REG.hotPoi||['bahnhof','nacht','disko','einkauf','stadion']) S.poi.list.filter(p=>p[0]===c&&p[3]).slice(0,4).forEach(p=>out.push({name:poiLabel(p),ll:[p[1],p[2]],kind:POI_NAME[p[0]]}));
   pol.forEach(s=>out.push({name:'Revier um '+s.name,ll:s.ll,kind:'Revier'}));
   return out.filter(h=>near(h.ll)<10).map(h=>Object.assign(h,{d:near(h.ll)})).sort((a,b)=>(a.kind==='Brennpunkt'?-1:0)-(b.kind==='Brennpunkt'?-1:0)||a.d-b.d).slice(0,14); }
  async function patrol(vid,spot){ const v=veh(vid); if(!v||!PATROL_TYPES.includes(v.type)) throw new Error('Nur Streifenfahrzeuge'); if(!isFree(v)) throw new Error('Fahrzeug ist nicht frei');
   if(!(v.crew&&v.crew.length)){ const crew=crewFor(v); if(!crew) throw new Error('Keine Besatzung frei'); crew.forEach(p=>p.busy=v.id); v.crew=crew.map(p=>p.id); }
   const pts=[]; for(let i=0;i<6;i++) pts.push(offset(spot.ll,rnd(.4,1.2),i*Math.PI/3+rnd(-.3,.3)));
-  v.patrol={name:spot.name,ll:spot.ll,pts,i:0}; v.fms=1; v.mission=null; radio(v.call,'pol',1,`Auf Streife: ${spot.name}.`); await routeTo(v,pts[0],false,.65,{fn:'patrol'}); emit('vehicles'); save(); }
+  v.patrol={name:spot.name,ll:spot.ll,pts,i:0}; v.fms=1; v.mission=null; radio(v.call,VT[v.type].org,1,`Auf Streife: ${spot.name}.`); await routeTo(v,pts[0],false,.65,{fn:'patrol'}); emit('vehicles'); save(); }
  async function endPatrol(vid){ const v=veh(vid); if(!v||!v.patrol) return; v.patrol=null; if(v.fms===1){ v.moving=false; v.path=null; goHome(v); } emit('vehicles'); save(); }
  const patrolling = () => S.vehicles.filter(v=>v.patrol);
  /* ---------- Absperrung bei Großlagen ---------- */
- const cordonR = m => /Hochwasser|Chemie|Waldbrand|Gefahrstoff/.test(m.name)?600:/Amok|Flugzeug/.test(m.name)?500:350;
+ const cordonR = REG.cordonR||(m => /Hochwasser|Chemie|Waldbrand|Gefahrstoff/.test(m.name)?600:/Amok|Flugzeug/.test(m.name)?500:350);
  const cordons = () => S.missions.filter(m=>m.big&&!m.done).map(m=>({id:m.id,ll:m.ll,r:cordonR(m)}));
  function insideKm(path){ const cs=cordons(); if(!cs.length||path.length<2) return 0; let inside=0;
   for(let i=1;i<path.length;i++){ const a=path[i-1],b=path[i],d=km(a,b),n=Math.max(1,Math.ceil(d/.05)); for(let k=0;k<n;k++){ const t=(k+.5)/n, p=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]; if(cs.some(c=>km(c.ll,p)*1000<=c.r)) inside+=d/n; } } return inside; }
@@ -197,18 +199,18 @@ const G = (() => {
  function fresh(o){
   return {v:3,name:o.name||'Leitstelle',city:{name:o.city,ll:o.ll},state:o.state||stateNear(o.ll),mode:o.mode||'normal',cash:o.mode==='sandbox'?1e12:o.mode==='real'?3000000:5000000,xp:0,level:o.mode==='sandbox'?99:1,clock:0,start:today8(),nextId:1,
    stations:[],vehicles:[],people:[],missions:[],radio:[],hospitals:[],applicants:[],lastSpawn:0,lastCost:0,weather:null,today:null,hist:[],
-   stats:{done:{fw:0,rd:0,pol:0},earned:0,spent:0,patients:0,prisoners:0,failed:0,big:0,promotions:0},settings:Object.assign({},DEF_SET,{filter:Object.assign({},DEF_FILTER)})};
+   stats:{done:zero(),earned:0,spent:0,patients:0,prisoners:0,failed:0,big:0,promotions:0},settings:Object.assign({},DEF_SET,{filter:Object.assign({},DEF_FILTER)})};
  }
- function save(){ if(!S) return; try{ S.savedAt=Date.now(); localStorage.setItem('leitstelle_slot_'+slot, JSON.stringify(S)); }catch(e){} }
- function slots(){ const r=[]; for(let i=1;i<=3;i++){ try{ const d=JSON.parse(localStorage.getItem('leitstelle_slot_'+i)||'null'); r.push(d?{slot:i,name:d.name,city:d.city.name,level:d.level,cash:d.cash,savedAt:d.savedAt,day:day(d.clock),mode:d.mode}:{slot:i}); }catch(e){ r.push({slot:i}); } } return r; }
- function load(i){ try{ const d=JSON.parse(localStorage.getItem('leitstelle_slot_'+i)); if(!d) return false; S=d; slot=i; migrate(); emit('loaded'); return true; }catch(e){ return false; } }
- function del(i){ try{ localStorage.removeItem('leitstelle_slot_'+i); }catch(e){} }
+ function save(){ if(!S) return; try{ S.savedAt=Date.now(); localStorage.setItem(REG.store+slot, JSON.stringify(S)); }catch(e){} }
+ function slots(){ const r=[]; for(let i=1;i<=3;i++){ try{ const d=JSON.parse(localStorage.getItem(REG.store+i)||'null'); r.push(d?{slot:i,name:d.name,city:d.city.name,level:d.level,cash:d.cash,savedAt:d.savedAt,day:day(d.clock),mode:d.mode}:{slot:i}); }catch(e){ r.push({slot:i}); } } return r; }
+ function load(i){ try{ const d=JSON.parse(localStorage.getItem(REG.store+i)); if(!d) return false; S=d; slot=i; migrate(); emit('loaded'); return true; }catch(e){ return false; } }
+ function del(i){ try{ localStorage.removeItem(REG.store+i); }catch(e){} }
  function exportCode(){ return btoa(unescape(encodeURIComponent(JSON.stringify(S)))); }
  function importCode(code,i){ const d=JSON.parse(decodeURIComponent(escape(atob(code.trim())))); if(!d||!d.stations) throw new Error('Ungültiger Spielstand'); S=d; slot=i; migrate(); save(); emit('loaded'); }
  function migrate(){
   S.settings=Object.assign({},DEF_SET,S.settings||{}); S.settings.filter=Object.assign({},DEF_FILTER,S.settings.filter||{});
   S.radio=S.radio||[]; S.applicants=S.applicants||[]; S.hist=S.hist||[];
-  S.stats=Object.assign({failed:0,big:0,promotions:0},S.stats);
+  S.stats=Object.assign({failed:0,big:0,promotions:0},S.stats); S.stats.done=Object.assign(zero(),S.stats.done); if(S.today) S.today=Object.assign(zero(),S.today);
   if(!S.start) S.start=today8()-Math.floor(S.clock/DAYMS)*DAYMS;
   if(!S.state||!STATES[S.state]) S.state=stateNear(S.city.ll);
   S.stations.forEach(s=>{ if(!s.state) s.state=km(s.ll,S.city.ll)<20?S.state:stateNear(s.ll); });
@@ -226,8 +228,8 @@ const G = (() => {
 
  function newGame(o,i){
   slot=i; S=fresh(o); setWeather(wxPick()); rollDay(); S.prank=playerRank().idx;
-  const H=[['Klinikum',['Innere Medizin','Chirurgie','Unfallchirurgie','Kardiologie','Neurologie','Intensivstation']],['Kreiskrankenhaus',['Innere Medizin','Chirurgie','Geburtshilfe','Kinderklinik','Psychiatrie']],['Universitätsklinikum',Object.keys(Object.fromEntries(STATION_TYPES.kh.ext))]];
-  H.forEach(([n,dep],k)=>{ const h={id:uid('h'),name:n+' '+o.city,ll:offset(o.ll,k===2?6:rnd(1.5,3.5),rnd(0,6.28)),dep,own:false}; initBeds(h); S.hospitals.push(h); });
+  const H=REG.startHosp?REG.startHosp(o.city,Object.keys(Object.fromEntries(STATION_TYPES.kh.ext))):[['Klinikum',['Innere Medizin','Chirurgie','Unfallchirurgie','Kardiologie','Neurologie','Intensivstation']],['Kreiskrankenhaus',['Innere Medizin','Chirurgie','Geburtshilfe','Kinderklinik','Psychiatrie']],['Universitätsklinikum',Object.keys(Object.fromEntries(STATION_TYPES.kh.ext))]];
+  H.forEach(([n,dep],k)=>{ const h={id:uid('h'),name:REG.startHosp?n:n+' '+o.city,ll:offset(o.ll,k===2?6:rnd(1.5,3.5),rnd(0,6.28)),dep,own:false}; initBeds(h); S.hospitals.push(h); });
   emit('loaded'); save();
  }
  async function loadMissions(){ try{ const r=await fetch('data/missions.json'); MISSIONS=await r.json(); }catch(e){ MISSIONS=[]; console.warn('Einsätze nicht geladen',e); } return MISSIONS.length; }
@@ -244,7 +246,7 @@ const G = (() => {
  function addXp(n){ if(S.mode==='sandbox') return; S.xp+=n; while(S.xp>=xpNeed(S.level)){ S.xp-=xpNeed(S.level); S.level++; emit('levelup',S.level); } checkPlayerRank(); }
  function dailyCost(){ if(S&&S.mode==='sandbox') return 0; const staff=S.people.reduce((a,p)=>a+SALARY[p.org]/30,0); const sts=S.stations.reduce((a,s)=>a+stType(s).price*.002*s.lvl,0); const vs=own().reduce((a,v)=>a+VT[v.type].price*.001,0); return Math.round(staff+sts+vs); }
  function rollDay(){ const d=day(S.clock); if(S.today&&S.today.d===d) return; if(S.today){ S.today.cash=S.cash; S.hist.push(S.today); if(S.hist.length>120) S.hist.shift(); }
-  const g=gdate(); S.today={d,lab:pad(g.getDate())+'.'+pad(g.getMonth()+1)+'.',fw:0,rd:0,pol:0,failed:0,earned:0,spent:0,pat:0,pris:0,big:0,cash:S.cash}; }
+  const g=gdate(); S.today={d,lab:REG.dayLab?REG.dayLab(g):pad(g.getDate())+'.'+pad(g.getMonth()+1)+'.',...zero(),failed:0,earned:0,spent:0,pat:0,pris:0,big:0,cash:S.cash}; }
 
  /* ---------- Dienstgrade ---------- */
  const steps = xp => { let k=0; for(let i=0;i<RANK_XP.length;i++) if(xp>=RANK_XP[i]) k=i; return k; };
@@ -252,18 +254,18 @@ const G = (() => {
  const xpFor = (j,n) => j<=0?0:Math.round(9000*Math.pow(j/n,1.6));
  const rungFor = (xp,n) => { let j=0; while(j<n&&xp>=xpFor(j+1,n)) j++; return j; };
  function stateOf(p){ const s=p.st&&st(p.st); return (s&&s.state)||S.state; }
- function ladderOf(p){ const s=p.st&&st(p.st), state=stateOf(p);
-  if(p.org==='fw') return s&&s.type==='ff'?(FF[state]||FF._):bfLadder(state);
+ function ladderOf(p){ const s=p.st&&st(p.st), state=stateOf(p); if(REG.ladder) return REG.ladder(p,s,state);
+  if(p.org==='fw') return s&&VOL.includes(s.type)?(FF[state]||FF._):bfLadder(state);
   if(p.org==='pol') return polLadder(state); return null; }
  function rankInfo(p){ const xp=p.xp||0, fx=t=>p.f?fem(t):t;
-  if(p.org==='rd') return rdInfo(p,fx);
-  const L=ladderOf(p); const start=/nwärter/.test(L[0][0])&&p.courses.includes(BASE_COURSE[p.org])?1:0;
+  if(p.org==='rd'&&!REG.ladder) return rdInfo(p,fx);
+  const L=ladderOf(p); const start=(REG.probie||/nwärter/).test(L[0][0])&&p.courses.includes(BASE_COURSE[p.org])?1:0;
   const n=L.length-1-start; let i=start+rungFor(xp,n), blocked=null;
   for(let j=start+1;j<=i;j++){ if(L[j][1]&&!p.courses.includes(L[j][1])){ blocked=L[j][1]; i=j-1; break; } }
   let t=L[i][0]; if(p.org==='pol'&&p.courses.includes('Kriminalpolizei')&&/kommissar|rat$|direktor/i.test(t)) t=t.replace('Polizei','Kriminal');
   const nx=i+1<L.length?L[i+1]:null; const nxXp=nx?xpFor(i+1-start,n):null;
   let nt=nx&&nx[0]; if(nt&&p.org==='pol'&&p.courses.includes('Kriminalpolizei')&&/kommissar|rat$|direktor/i.test(nt)) nt=nt.replace('Polizei','Kriminal');
-  return {title:fx(t),score:i,idx:i,max:L.length-1,next:nx?{title:fx(nt),xp:nxXp,course:nx[1]&&!p.courses.includes(nx[1])?nx[1]:null}:null,blocked,kind:p.org==='fw'?(st(p.st)&&st(p.st).type==='ff'?'Freiwillige Feuerwehr':'Berufsfeuerwehr'):(POLICE_TWO_TIER.includes(stateOf(p))?'Polizei (zweigeteilte Laufbahn)':'Polizei'),state:stateOf(p)}; }
+  return {title:fx(t),score:i,idx:i,max:L.length-1,next:nx?{title:fx(nt),xp:nxXp,course:nx[1]&&!p.courses.includes(nx[1])?nx[1]:null}:null,blocked,kind:REG.kind?REG.kind(p,st(p.st),stateOf(p)):p.org==='fw'?(st(p.st)&&st(p.st).type==='ff'?'Freiwillige Feuerwehr':'Berufsfeuerwehr'):(POLICE_TWO_TIER.includes(stateOf(p))?'Polizei (zweigeteilte Laufbahn)':'Polizei'),state:stateOf(p)}; }
  function rdInfo(p,fx){ const c=p.courses, k=steps(p.xp||0);
   let q=c.includes('Notarzt')?(c.includes('LNA')?'Leitender Notarzt':'Notarzt'):c.includes('Notfallsanitäter')?'Notfallsanitäter':'Rettungssanitäter';
   if(c.includes('Pilot (Hubschrauber)')&&!c.includes('Notfallsanitäter')&&!c.includes('Notarzt')) q='Pilot';
@@ -276,9 +278,9 @@ const G = (() => {
  function checkPromo(p,list){ const r=rankInfo(p); if(p.rt&&r.title!==p.rt&&p.st&&p.rs!=null&&r.score>p.rs){ S.stats.promotions++; (list||[]).push({p,from:p.rt,to:r.title}); } p.rt=r.title; p.rs=r.score; }
  const setRank = p => { const r=rankInfo(p); p.rt=r.title; p.rs=r.score; };
  function playerRank(l){ l=l??S.level; let k=0; PLAYER_RANKS.forEach((r,i)=>{ if(l>=r[0]) k=i; });
-  const pl=bfLadder(S.state).slice(1).map(x=>x[0]).concat(['Leitender Branddirektor']), f=S.settings&&S.settings.fem, fx=t=>f?fem(t):t;
+  const pl=REG.playerTitles?REG.playerTitles(S.state):bfLadder(S.state).slice(1).map(x=>x[0]).concat(['Leitender Branddirektor']), f=S.settings&&S.settings.fem, fx=t=>f?fem(t):t;
   const R=i=>{ const r=PLAYER_RANKS[i]; return {lvl:r[0],fn:fx(r[1]),title:fx(pl[Math.min(r[2],pl.length-1)])}; };
-  return Object.assign(R(k),{idx:k,ls:STATES[S.state].ls+' '+S.city.name,stateName:STATES[S.state].name,st:S.state,next:PLAYER_RANKS[k+1]?R(k+1):null,all:PLAYER_RANKS.map((_,i)=>R(i))}); }
+  return Object.assign(R(k),{idx:k,ls:REG.center?REG.center(S.state,S.city.name):STATES[S.state].ls+' '+S.city.name,stateName:STATES[S.state].name,st:S.state,next:PLAYER_RANKS[k+1]?R(k+1):null,all:PLAYER_RANKS.map((_,i)=>R(i))}); }
  function checkPlayerRank(){ const r=playerRank(); if(S.prank!=null&&r.idx>S.prank){ radio('Leitstelle','ls',2,`Beförderung: Du bist jetzt ${r.fn}, ${r.title}.`); emit('promoted',{player:true,r}); } S.prank=r.idx; }
  function setState(code){ if(!STATES[code]) return; S.state=code; S.stations.forEach(s=>{ if(km(s.ll,S.city.ll)<20) s.state=code; }); S.people.forEach(p=>setRank(p)); S.prank=playerRank().idx; EV_CACHE.x=0; evMemo.k=-1; save(); emit('stations'); }
 
@@ -293,14 +295,14 @@ const G = (() => {
  function build(type,ll,name){
   const t=STATION_TYPES[type]; const err=canBuild(type); if(err) throw new Error(err);
   money(-t.price,'Bau '+t.name);
-  const n=S.stations.filter(s=>STATION_TYPES[s.type].org===t.org&&!['kh','sfw','srd','spol'].includes(s.type)).length+1;
+  const n=S.stations.filter(s=>STATION_TYPES[s.type].org===t.org&&!NOVEH.includes(s.type)).length+1;
   const s={id:uid('s'),type,name:name||defaultStName(type,n),ll,lvl:1,ext:[],nr:n,autoHire:!t.sandbox,state:km(ll,S.city.ll)<20?S.state:stateNear(ll)};
-  if(type==='kh'){ s.ext=['Innere Medizin','Chirurgie']; S.hospitals.push({id:s.id,name:s.name,ll,dep:s.ext,own:true,occ:[]}); }
+  if(type==='kh'){ s.ext=REG.khBase||['Innere Medizin','Chirurgie']; S.hospitals.push({id:s.id,name:s.name,ll,dep:s.ext,own:true,occ:[]}); }
   if(!S.stations.length){ S.gapF=1; S.lastSpawn=S.clock-spawnGap()+1.2*MIN; }
   S.stations.push(s); addXp(50); geoState(s);
   if(t.sandbox) setupSuper(s);
-  else if(S.stations.filter(x=>HOSTS[STATION_TYPES[x.type].org].includes(x.type)).length===1&&HOSTS[t.org].includes(type)){ for(let i=0;i<t.staff;i++) hireNew(s,true);
-   const starter={fw:['LF 10','LF 10'],rd:['RTW','RTW'],pol:['FuStW','FuStW']}[t.org]; const crs=VT[starter[0]].course; if(crs){ S.people.filter(p=>p.st===s.id).slice(0,4).forEach(p=>{ if(!p.courses.includes(crs)) p.courses.push(crs); }); } starter.forEach(ty=>S.vehicles.push({id:uid('v'),type:ty,st:s.id,name:ty,call:nextCall(s,ty),fms:2,ll:s.ll.slice(),mods:[],crew:[],mission:null}));
+  else if((REG.starterAll?S.stations.filter(x=>x.type===type).length===1:S.stations.filter(x=>HOSTS[STATION_TYPES[x.type].org].includes(x.type)).length===1)&&HOSTS[t.org].includes(type)){ for(let i=0;i<t.staff;i++) hireNew(s,true);
+   const starter=(REG.starter?REG.starter(type,t.org):{fw:['LF 10','LF 10'],rd:['RTW','RTW'],pol:['FuStW','FuStW']}[t.org]); [...new Set(starter.map(x=>VT[x].course).filter(Boolean))].forEach(crs=>S.people.filter(p=>p.st===s.id).slice(0,4).forEach(p=>{ if(!p.courses.includes(crs)) p.courses.push(crs); })); starter.forEach(ty=>S.vehicles.push({id:uid('v'),type:ty,st:s.id,name:ty,call:nextCall(s,ty),fms:2,ll:s.ll.slice(),mods:[],crew:[],mission:null}));
    radio('Leitstelle','ls',2,`Willkommen in der ${playerRank().ls}. ${s.name} ist einsatzbereit.`); }
   S.people.filter(p=>p.st===s.id).forEach(p=>setRank(p));
   emit('stations'); save(); return s;
@@ -309,13 +311,13 @@ const G = (() => {
   // je Fahrzeugtyp eins, vom Hauptfahrzeug jeder Rolle so viele, wie der größte Einsatz verlangt (höchstens 10)
   const types=VEHICLES.filter(v=>v[2]===org).map(v=>v[0]), cnt={}; types.forEach(t=>cnt[t]=1);
   for(const [r,[,ts]] of Object.entries(ROLES)){ const main=ts.find(t=>VT[t]&&VT[t].org===org&&!VT[t].req.startsWith('veh:'))||ts.find(t=>VT[t]&&VT[t].org===org); if(!main) continue;
-   const mx=Math.min(r==='RTW'?20:10,Math.max(0,...MISSIONS.map(m=>m.need[r]||0),r==='RTW'?Math.max(0,...MISSIONS.map(m=>m.pat[1])):0,r==='FUSTW'?4:0)); cnt[main]=Math.max(cnt[main],mx);
+   const mx=Math.min(r===ROLEN.amb?20:10,Math.max(0,...MISSIONS.map(m=>m.need[r]||0),r===ROLEN.amb?Math.max(0,...MISSIONS.map(m=>m.pat[1])):0,r===ROLEN.pat?4:0)); cnt[main]=Math.max(cnt[main],mx);
    if(VT[main].req.startsWith('veh:')){ const c=VT[main].req.slice(4); if(cnt[c]!=null) cnt[c]=Math.max(cnt[c],cnt[main]); } }
   for(const ty of types) for(let i=0;i<cnt[ty];i++) S.vehicles.push({id:uid('v'),type:ty,st:s.id,name:ty,call:nextCall(s,ty),fms:2,ll:s.ll.slice(),mods:[],crew:[],mission:null});
   const n=types.reduce((a,ty)=>a+VT[ty].crewMax*cnt[ty],0)+10, all=COURSES.filter(c=>c[1]===org&&!['Notarzt','LNA','Pilot (Hubschrauber)'].includes(c[0])).map(c=>c[0]);
-  for(let i=0;i<n;i++){ const p=genPerson(org); p.st=s.id; p.courses=[...new Set([BASE_COURSE[org],...all])]; if(org==='rd'&&i%4===0) p.courses.push('Notarzt','LNA'); if((org==='rd'||org==='pol')&&i%7===3) p.courses.push('Pilot (Hubschrauber)'); p.xp=ri(RANK_XP[4],RANK_XP[13]); S.people.push(p); }
+  for(let i=0;i<n;i++){ const p=genPerson(org); p.st=s.id; p.courses=[...new Set([BASE_COURSE[org],...all])]; if(REG.cc==='de'){ if(org==='rd'&&i%4===0) p.courses.push('Notarzt','LNA'); if((org==='rd'||org==='pol')&&i%7===3) p.courses.push('Pilot (Hubschrauber)'); } p.xp=ri(RANK_XP[4],RANK_XP[13]); S.people.push(p); }
   radio('Leitstelle','ls',2,`${s.name} ist einsatzbereit: ${S.vehicles.filter(v=>v.st===s.id).length} Fahrzeuge aller ${types.length} Typen, ${n} Einsatzkräfte.`); }
- function defaultStName(type,n){ return {ff:'FF '+S.city.name+' '+n,bf:'Feuerwache '+n,flfw:'Flughafenfeuerwehr',rw:'Rettungswache '+n,lrs:'Luftrettungsstation',pw:'Polizeirevier '+n,bepo:'Bereitschaftspolizei',sek:'Spezialeinheiten',phs:'Polizeihubschrauberstaffel',wsp:'Wasserschutzpolizei',kh:'Klinikum '+S.city.name+' '+n,sfw:'Feuerwehrschule',srd:'Rettungsdienstschule',spol:'Polizeiakademie',superfw:'Super-Feuerwache',superrd:'Super-Rettungswache',superpol:'Super-Polizeiwache'}[type]; }
+ function defaultStName(type,n){ return REG.stName?REG.stName(type,n,S.city.name,S.state):{ff:'FF '+S.city.name+' '+n,bf:'Feuerwache '+n,flfw:'Flughafenfeuerwehr',rw:'Rettungswache '+n,lrs:'Luftrettungsstation',pw:'Polizeirevier '+n,bepo:'Bereitschaftspolizei',sek:'Spezialeinheiten',phs:'Polizeihubschrauberstaffel',wsp:'Wasserschutzpolizei',kh:'Klinikum '+S.city.name+' '+n,sfw:'Feuerwehrschule',srd:'Rettungsdienstschule',spol:'Polizeiakademie',superfw:'Super-Feuerwache',superrd:'Super-Rettungswache',superpol:'Super-Polizeiwache'}[type]; }
  const slotsOf = s => stType(s).slots*s.lvl + (stType(s).slots?1:0);
  const staffCap = s => stType(s).staff*s.lvl;
  const upCost = s => Math.round(stType(s).price*.35*s.lvl);
@@ -327,14 +329,14 @@ const G = (() => {
 
  /* ---------- Fahrzeuge ---------- */
  const isSuper = s => !!stType(s).sandbox;
- function hostOk(s,vt){ const t=stType(s); if(t.org!==vt.org) return false; if(isSuper(s)) return true; const g=GROUP_HOST[vt.group]; if(g) return g.includes(s.type); return HOSTS[vt.org].includes(s.type)&&!['lrs','phs','wsp'].includes(s.type); }
+ function hostOk(s,vt){ const t=stType(s); if(t.org!==vt.org) return false; if(isSuper(s)) return true; const g=GROUP_HOST[vt.group]; if(g) return g.includes(s.type); return HOSTS[vt.org].includes(s.type)&&!(REG.special||['lrs','phs','wsp']).includes(s.type); }
  function reqMissing(s,type){
   const vt=VT[type]; if(!s) return 'Keine passende Wache'; if(!hostOk(s,vt)) return 'Passt nicht auf diese Wache'; if(S.level<vt.lvl) return 'Ab Level '+vt.lvl;
   if(S.vehicles.filter(v=>v.st===s.id).length>=slotsOf(s)) return 'Keine freien Stellplätze';
   const [k,val]=vt.req.split(':'); if(k==='ext'&&!s.ext.includes(val)) return 'Erweiterung „'+val+'“ fehlt'; if(k==='st'&&s.type!==val&&!isSuper(s)) return 'Nur auf '+STATION_TYPES[val].name; if(k==='veh'&&!S.vehicles.some(v=>v.st===s.id&&v.type===val)) return val+' an der Wache nötig';
   return '';
  }
- function nextCall(s,type){ const vt=VT[type]; const n=S.vehicles.filter(v=>v.st===s.id&&v.type===type).length+1; const city=S.city.name;
+ function nextCall(s,type){ const vt=VT[type]; if(REG.call) return REG.call(s,type,vt,S.vehicles,S); const n=S.vehicles.filter(v=>v.st===s.id&&v.type===type).length+1; const city=S.city.name;
   if(vt.org==='fw') return vt.kenner?`Florian ${city} ${s.nr}/${vt.kenner}-${n}`:`Florian ${city} ${s.nr}/${type}`;
   if(vt.org==='rd') return vt.kenner?`Rotkreuz ${city} ${s.nr}/${vt.kenner}-${n}`:`Christoph ${city.slice(0,8)} ${n}`;
   return vt.kenner?`${city} ${10+s.nr}/${vt.kenner+n-1}`:`Edelweiß ${s.nr}${n}`; }
@@ -345,39 +347,41 @@ const G = (() => {
  function sellVehicle(id){ const v=veh(id); if(v.post) throw new Error('Erst zurückverlegen'); if(v.fms!==2&&v.fms!==6) throw new Error('Nur auf der Wache möglich'); money(Math.round(VT[v.type].price*.4),'Verkauf '+v.type); S.vehicles=S.vehicles.filter(x=>x.id!==id); emit('vehicles'); save(); }
  function moveVehicle(id,stId){ const v=veh(id),s=st(stId); if(v.post) throw new Error('Erst zurückverlegen'); if(v.fms!==2&&v.fms!==6) throw new Error('Nur auf der Wache möglich'); const err=reqMissing(s,v.type); if(err&&err!=='Ab Level '+VT[v.type].lvl) throw new Error(err); v.st=stId; v.ll=s.ll.slice(); emit('vehicles'); save(); }
  const isFree = v => !v.ext&&(v.fms===1||v.fms===2);
- function crewFor(v){ const vt=VT[v.type]; if(!vt.crewMin) return []; const s=st(v.st), ff=s&&s.type==='ff';
+ function crewFor(v){ const vt=VT[v.type]; if(!vt.crewMin) return []; const s=st(v.st), ff=s&&VOL.includes(s.type);
   const pool=S.people.filter(p=>p.st===v.st&&!p.busy&&!p.training&&!(ff&&ffAway(p))); const need=vt.course; const lead=need?pool.find(p=>p.courses.includes(need)):null; if(need&&!lead) return null;
   const min=ff?Math.max(1,Math.ceil(vt.crewMin/2)):vt.crewMin;
   const crew=lead?[lead]:[]; for(const p of pool){ if(crew.length>=vt.crewMin) break; if(!crew.includes(p)) crew.push(p); } return crew.length>=min?crew:null; }
- function crewIssue(v){ if(!isFree(v)) return v.ext?'Einheit der Nachbarleitstelle':FMS_T[v.fms]; const vt=VT[v.type]; const ff=st(v.st)&&st(v.st).type==='ff';
+ function crewIssue(v){ if(!isFree(v)) return v.ext?'Einheit der Nachbarleitstelle':FMS_T[v.fms]; const vt=VT[v.type]; const ff=st(v.st)&&VOL.includes(st(v.st).type);
   if(vt.req.startsWith('veh:')){ const c=S.vehicles.find(x=>x.st===v.st&&x.type===vt.req.slice(4)&&isFree(x)); if(!c) return vt.req.slice(4)+' nicht frei'; return crewFor(c)?'':'Keine Besatzung für '+c.type; }
   if(v.post||v.patrol) return (v.crew&&v.crew.length)||!vt.crewMin?'':'Keine Besatzung';
   if(!crewFor(v)) return vt.course?'Besatzung mit „'+vt.course+'“ fehlt'+(ff?' (Ehrenamt nicht erreichbar)':''):ff?'Zu wenig Ehrenamtliche erreichbar':'Zu wenig Personal'; return ''; }
 
  /* ---------- Personal ---------- */
- function genPerson(org){ const fn=pick(FIRST); const p={id:uid('p'),name:fn+' '+pick(LAST),f:FIRST.indexOf(fn)>=30,org,st:null,courses:[BASE_COURSE[org]],busy:null,training:null,since:S.clock,xp:Math.round(Math.random()**2.2*RANK_XP[9]),ops:0};
+ function genPerson(org){ const fn=pick(FIRST); const p={id:uid('p'),name:fn+' '+pick(LAST),f:FIRST.indexOf(fn)>=30,org,st:null,courses:[BASE_COURSE[org]],busy:null,training:null,since:S.clock,xp:Math.round(Math.random()**2.2*RANK_XP[9]),ops:0}; if(REG.genCourses){ REG.genCourses(p,RANK_XP); return p; }
   const extra={fw:[['Maschinist',.5],['Atemschutz',.45]],rd:[['Notfallsanitäter',.55]],pol:[['Zugführer Polizei',.05],['Kriminalpolizei',.12]]}[org]; extra.forEach(([c,pr])=>{ if(Math.random()<pr) p.courses.push(c); });
   if(org==='fw'){ if(p.xp>=RANK_XP[3]&&Math.random()<.65) p.courses.push('Truppführer'); if(p.courses.includes('Truppführer')&&p.xp>=RANK_XP[6]&&Math.random()<.55) p.courses.push('Gruppenführer'); if(p.courses.includes('Gruppenführer')&&p.xp>=RANK_XP[8]&&Math.random()<.4) p.courses.push('Zugführer'); }
   if(org==='pol'&&p.xp>=RANK_XP[6]&&!p.courses.includes('Zugführer Polizei')&&Math.random()<.2) p.courses.push('Zugführer Polizei');
   if(org==='rd'&&Math.random()<.08) p.courses.push('Notarzt'); return p; }
  function hireNew(s,silent){ const p=genPerson(stType(s).org); p.st=s.id; S.people.push(p); setRank(p); if(!silent) emit('people'); return p; }
- function refreshApplicants(){ S.applicants=[]; for(const org of ['fw','rd','pol']) for(let i=0;i<4;i++) S.applicants.push(genPerson(org)); }
+ function refreshApplicants(){ S.applicants=[]; const own_=new Set(S.stations.map(s=>stType(s).org)); for(const org of ORGS.length>4&&own_.size?ORGS.filter(o=>own_.has(o)):ORGS.length>4?REG.first:ORGS) for(let i=0;i<4;i++) S.applicants.push(genPerson(org)); }
  function hire(appId,stId){ const a=S.applicants.find(x=>x.id===appId),s=st(stId); if(!a||!s) return; if(S.people.filter(p=>p.st===stId).length>=staffCap(s)) throw new Error('Wache ist voll besetzt'); if(stType(s).org!==a.org) throw new Error('Falsche Organisation');
   money(-1500,'Einstellung'); a.st=stId; a.since=S.clock; S.people.push(a); setRank(a); S.applicants=S.applicants.filter(x=>x!==a); emit('people'); save(); }
  function fire(pid){ const p=person(pid); if(p.busy) throw new Error('Person ist gerade im Einsatz'); S.people=S.people.filter(x=>x!==p); emit('people'); save(); }
  function renamePerson(pid,n){ const p=person(pid); p.name=n.trim()||p.name; const fn=p.name.split(' ')[0], i=FIRST.indexOf(fn); if(i>=0) p.f=i>=30; setRank(p); emit('people'); save(); }
  function setFem(pid,on){ const p=person(pid); p.f=!!on; setRank(p); emit('people'); save(); }
- function transfer(pid,stId){ const p=person(pid),s=st(stId); if(p.busy) throw new Error('Person ist gerade im Einsatz'); if(stType(s).org!==p.org&&!(p.courses.includes('Pilot (Hubschrauber)'))) throw new Error('Falsche Organisation'); if(S.people.filter(x=>x.st===stId).length>=staffCap(s)) throw new Error('Wache ist voll besetzt'); p.st=stId; setRank(p); emit('people'); save(); }
- function courseFor(p){ return COURSES.filter(c=>(c[1]===p.org||c[0]==='Pilot (Hubschrauber)'||(c[0]==='Notarzt'&&p.org==='rd'))&&c[2]>0&&!p.courses.includes(c[0])&&(!c[4]||p.courses.includes(c[4]))).map(c=>c[0]); }
- function hasSchool(org){ return S.stations.find(s=>s.type===({fw:'sfw',rd:'srd',pol:'spol'})[org]); }
- function train(pids,course){ const c=COURSE[course]; const sch=hasSchool(c.org==='rd'||course==='Pilot (Hubschrauber)'?'rd':c.org); const mult=S.mode==='sandbox'?0:sch?1:2; const cost=c.cost*pids.length*(sch?1:1.5);
+ function transfer(pid,stId){ const p=person(pid),s=st(stId); if(p.busy) throw new Error('Person ist gerade im Einsatz'); if(stType(s).org!==p.org&&!(REG.cc==='de'&&p.courses.includes('Pilot (Hubschrauber)'))) throw new Error('Falsche Organisation'); if(S.people.filter(x=>x.st===stId).length>=staffCap(s)) throw new Error('Wache ist voll besetzt'); p.st=stId; setRank(p); emit('people'); save(); }
+ function courseFor(p){ return COURSES.filter(c=>(REG.courseOk?REG.courseOk(c,p):c[1]===p.org||c[0]==='Pilot (Hubschrauber)'||(c[0]==='Notarzt'&&p.org==='rd'))&&c[2]>0&&!p.courses.includes(c[0])&&(!c[4]||p.courses.includes(c[4]))).map(c=>c[0]); }
+ function hasSchool(org){ return S.stations.find(s=>s.type===(REG.school||{fw:'sfw',rd:'srd',pol:'spol'})[org]); }
+ function train(pids,course){ const c=COURSE[course]; const sch=hasSchool(REG.school?(person(pids[0])||{}).org:c.org==='rd'||course==='Pilot (Hubschrauber)'?'rd':c.org); const mult=S.mode==='sandbox'?0:sch?1:2; const cost=c.cost*pids.length*(sch?1:1.5);
   if(S.cash<cost) throw new Error('Nicht genug Geld'); for(const id of pids){ const p=person(id); if(p.busy||p.training) throw new Error(p.name+' ist nicht verfügbar'); }
   money(-cost,'Lehrgang '+course); pids.forEach(id=>{person(id).training={course,until:S.clock+c.min*MIN*mult}}); emit('people'); save(); }
 
  /* ---------- Einsätze ---------- */
  const ownOrgs = () => new Set(S.stations.filter(s=>HOSTS[stType(s).org].includes(s.type)).map(s=>stType(s).org));
  function eligible(){ const orgs=ownOrgs(), types=new Set(own().map(v=>v.type));
-  return MISSIONS.filter(m=>m.lvl<=S.level&&m.orgs.every(o=>orgs.has(o))&&Object.keys(m.need).every(r=>ROLES[r][1].some(t=>types.has(t)))&&(!m.pat[1]||['RTW','S-RTW','NAW'].some(t=>types.has(t)))&&(!m.pris[1]||types.has('FuStW')||types.has('ZivKfz'))); }
+  return MISSIONS.filter(m=>m.lvl<=S.level&&m.orgs.every(o=>orgs.has(o))&&Object.keys(m.need).every(r=>ROLES[r][1].some(t=>types.has(t)))&&(!m.st||m.st.includes(S.state))&&(!m.pat[1]||ROLES[ROLEN.amb][1].some(t=>types.has(t)))&&(!m.pris[1]||arrTypes(m).some(t=>types.has(t)))); }
+ const arrRole = m => REG.arrRole?REG.arrRole(m):ROLEN.pat, arrTypes = m => REG.arrRole?ROLES[arrRole(m)][1]:['FuStW','ZivKfz'];
+ const needArrest = m => { if(m.pris){ const r=arrRole(m); m.need[r]=Math.max(m.need[r]||0,Math.min(m.pris,4)); } };
  const RATES=[[0,'Aus'],[.35,'Sehr wenig'],[.6,'Wenig'],[1,'Normal'],[1.8,'Viel'],[4,'Chaos']], rateOf=()=>S.settings.spawnRate??1;
  /* Obergrenzen: insgesamt offene und noch nicht alarmierte Einsätze. Wer nicht hinterherkommt, bekommt keine neuen dazu. */
  const crewed = () => own().filter(v=>VT[v.type].crewMin>0).length;
@@ -387,7 +391,7 @@ const G = (() => {
  function weight(m){ const wk=S.weather.k; if(m.ev) return 0;
   if(m.big){ const r=WX_BIG.find(([re])=>re.test(m.name)); if(r) return r[1].includes(wk)?.6:0; return .08; }
   let w=1; const wx=WX_MISSION[wk]; if(wx&&wx[0].test(m.name+' '+m.kw)) w*=wx[1];
-  if(isNight()){ if(m.org==='pol') w*=/Ruhestörung|Schlägerei|Einbruch|Randale|Körperverletzung/.test(m.name)?2.2:1.3; if(/\bVU\b/.test(m.kw)) w*=.8; if(m.org==='fw'&&/^B /.test(m.kw)) w*=1.15; }
+  if(isNight()){ if(REG.night) w*=REG.night(m); else if(m.org==='pol') w*=/Ruhestörung|Schlägerei|Einbruch|Randale|Körperverletzung/.test(m.name)?2.2:1.3; if(/\bVU\b/.test(m.kw)) w*=.8; if(m.org==='fw'&&/^B /.test(m.kw)) w*=1.15; }
   else if(/\bVU\b/.test(m.kw)) w*=1.25;
   return w; }
  function pickTpl(pool){ const act=activeEvents(); if(act.length&&Math.random()<Math.max(...act.map(e=>e.share))){ const ids=new Set(act.map(e=>e.id)); const ev=pool.filter(m=>ids.has(m.ev)); if(ev.length) return pick(ev); }
@@ -397,38 +401,39 @@ const G = (() => {
   const base=S.stations.filter(s=>HOSTS[stType(s).org].includes(s.type)); if(!base.length) return null;
   const tpl=tid?pool[0]:pickTpl(pool); if(!tpl) return null; const evd=tpl.ev&&[...activeEvents(),...upcoming(400)].find(e=>e.id===tpl.ev);
   const from=pick(base), poi=!(evd&&evd.center)||tpl.ev==='fussball'?poiFor(tpl,tpl.org):null;
-  const ll=poi?offset([poi[1],poi[2]],rnd(0,.03),rnd(0,6.28)):evd&&evd.center?offset(S.city.ll,rnd(.1,1.4),rnd(0,6.28)):offset(from.ll,rnd(.6,from.type==='ff'?5:3.5),rnd(0,6.28));
+  const ll=poi?offset([poi[1],poi[2]],rnd(0,.03),rnd(0,6.28)):evd&&evd.center?offset(S.city.ll,rnd(.1,1.4),rnd(0,6.28)):offset(from.ll,rnd(.6,VOL.includes(from.type)||stType(from).wide?stType(from).wide||5:3.5),rnd(0,6.28));
   const m={id:uid('m'),nr:++S.missionNr||(S.missionNr=1),tid:tpl.id,name:tpl.name,kw:tpl.kw,org:tpl.org,orgs:tpl.orgs,need:Object.assign({},tpl.need),reward:tpl.reward,dur:tpl.dur,
-   ll,addr:poi?poiLabel(poi):pick(STREETS)+' '+ri(1,120),place:poi?poiLabel(poi):null,pcat:poi?poi[0]:null,at:clockStr(S.clock),t0:S.clock,idle:S.clock,wl:0,explored:true,arrived:false,sent:[],work:null,done:false,patients:[],pris:ri(tpl.pris[0],tpl.pris[1]),prisLeft:0,esc:tpl.esc||null,escDone:false,fresh:true,big:!!tpl.big,ev:tpl.ev||null,evName:evd?evd.n:null,wx:S.weather.k};
-  const np=ri(tpl.pat[0],tpl.pat[1]); const pool2=DIAG.filter(d=>({fire:['Rauchgasvergiftung','Verbrennungen 2. Grades','Atemnot'],trauma:['Polytrauma','Oberschenkelfraktur','Schädel-Hirn-Trauma','Prellungen','Platzwunde','Wirbelsäulenverletzung'],water:['Beinahe-Ertrinken','Unterkühlung'],tox:['Rauchgasvergiftung','Atemnot']}[tpl.diag]||[tpl.diag]).includes(d[0]));
+   ll,addr:poi?poiLabel(poi):REG.addr?REG.addr(pick(STREETS),ri(100,9800)):pick(STREETS)+' '+ri(1,120),place:poi?poiLabel(poi):null,pcat:poi?poi[0]:null,at:clockStr(S.clock),t0:S.clock,idle:S.clock,wl:0,explored:true,arrived:false,pr:tpl.pr||null,sent:[],work:null,done:false,patients:[],pris:ri(tpl.pris[0],tpl.pris[1]),prisLeft:0,esc:tpl.esc||null,escDone:false,fresh:true,big:!!tpl.big,ev:tpl.ev||null,evName:evd?evd.n:null,wx:S.weather.k};
+  const np=ri(tpl.pat[0],tpl.pat[1]); const pool2=DIAG.filter(d=>((REG.diag||{fire:['Rauchgasvergiftung','Verbrennungen 2. Grades','Atemnot'],trauma:['Polytrauma','Oberschenkelfraktur','Schädel-Hirn-Trauma','Prellungen','Platzwunde','Wirbelsäulenverletzung'],water:['Beinahe-Ertrinken','Unterkühlung'],tox:['Rauchgasvergiftung','Atemnot']})[tpl.diag]||[tpl.diag]).includes(d[0]));
   for(let i=0;i<np;i++){ const d=pool2.length?pick(pool2):pick(DIAG); m.patients.push({id:uid('pa'),diag:d[0],dep:d[1],na:!!d[2]&&i===0,state:'wait',veh:null}); }
   // Keine Überraschungen: was ein Einsatz zusätzlich braucht, steht von Anfang an fest
   if(tpl.esc&&Math.random()<tpl.esc.chance){ let added=false; for(const[k,n] of Object.entries(tpl.esc.add)) if(n>0&&ROLES[k]&&ROLES[k][1].some(t=>VT[t]&&VT[t].lvl<=S.level)){ m.need[k]=(m.need[k]||0)+n; added=true; } if(added) m.extra=ESC_DESC[tpl.esc.text]||tpl.esc.text; }
   m.esc=null; m.escDone=true;
-  patientNeeds(m); if(m.pris) m.need.FUSTW=Math.max(m.need.FUSTW||0,Math.min(m.pris,4));
+  patientNeeds(m); needArrest(m);
   if(m.big){ S.stats.big++; rollDay(); S.today.big++; radio('Leitstelle','ls',5,`Großlage: ${m.kw} ${m.name}, ${m.addr}. Vollalarm prüfen!`); }
-  if(m.org==='pol'&&!tid&&!force&&patrolling().some(v=>km(v.patrol.ll,m.ll)<1.4)&&Math.random()<.35) return null; // Streife beugt vor
-  if(m.org==='pol'){ S.polHist=S.polHist||[]; S.polHist.push([+m.ll[0].toFixed(4),+m.ll[1].toFixed(4),m.district||m.addr.split(',')[0]]); if(S.polHist.length>150) S.polHist.shift(); }
+  if(isLaw(m.org)&&!tid&&!force&&patrolling().some(v=>km(v.patrol.ll,m.ll)<1.4)&&Math.random()<.35) return null; // Streife beugt vor
+  if(isLaw(m.org)){ S.polHist=S.polHist||[]; S.polHist.push([+m.ll[0].toFixed(4),+m.ll[1].toFixed(4),m.district||m.addr.split(',')[0]]); if(S.polHist.length>150) S.polHist.shift(); }
   S.missions.push(m); emit('mission:new',m); geocode(m); save(); return m;
  }
  const ESC_DESC={'Ausbreitung des Feuers, weitere Kräfte nachgefordert':'Das Feuer breitet sich aus, es werden mehr Kräfte gebraucht','Brand greift auf Nachbargebäude über':'Der Brand droht auf Nachbargebäude überzugreifen','Patient kritisch, Rettungshubschrauber nachgefordert':'Patient in kritischem Zustand, Rettungshubschrauber nötig','Spurensicherung angefordert':'Spurensicherung nötig','Suche ausgeweitet, Bereitschaftspolizei angefordert':'Großräumige Suche, Bereitschaftspolizei nötig','Täter flüchtig, Hubschrauber angefordert':'Täter flüchtig, Polizeihubschrauber nötig','Täter verschanzt, SEK angefordert':'Täter hat sich verschanzt, SEK nötig'};
- function patientNeeds(m){ const np=m.patients.length; if(np){ m.need.RTW=Math.max(m.need.RTW||0,np); if(m.patients.some(p=>p.na)&&!m.need.NEF&&!m.need.RTH) m.need.NEF=1; } }
+ function patientNeeds(m){ const np=m.patients.length; if(np){ m.need[ROLEN.amb]=Math.max(m.need[ROLEN.amb]||0,np); if(m.patients.some(p=>p.na)&&!m.need[ROLEN.als]&&!m.need[ROLEN.alsAlt]) m.need[ROLEN.als]=1; } }
  /* Verschlimmerung, wenn niemand kommt */
  const ESC_T = () => S.mode==='real'?[30,60,95]:[45,90,140];
  /* Die Zeit bis zur Verschlimmerung steht still, solange kein passendes Fahrzeug frei ist */
  const canHelp = m => S.vehicles.some(v=>isFree(v)&&v.fms!==6&&(ROLE_OF[v.type]||[]).some(r=>m.need[r]));
  function worsen(m){ m.wl++; let txt='';
   const lvlOk=r=>ROLES[r]&&ROLES[r][1].some(t=>VT[t]&&VT[t].lvl<=S.level), add=(r,n=1)=>{ if(lvlOk(r)) m.need[r]=(m.need[r]||0)+n; };
-  if(m.org==='fw'){ const main=['LF','HLF','TLF'].find(r=>m.need[r])||Object.keys(m.need)[0]; add(main); if(/^B /.test(m.kw)){ if(m.wl===2&&!m.need.DL) add('DL'); if(Math.random()<.6){ const d=DIAG.find(x=>x[0]==='Rauchgasvergiftung')||pick(DIAG); m.patients.push({id:uid('pa'),diag:d[0],dep:d[1],na:false,state:'wait',veh:null}); } txt='Das Feuer hat sich ausgebreitet'; } else txt='Die Lage hat sich verschärft'; }
+  if(REG.worsen) txt=REG.worsen(m,{add,pick,ri,uid,DIAG});
+  else if(m.org==='fw'){ const main=['LF','HLF','TLF'].find(r=>m.need[r])||Object.keys(m.need)[0]; add(main); if(/^B /.test(m.kw)){ if(m.wl===2&&!m.need.DL) add('DL'); if(Math.random()<.6){ const d=DIAG.find(x=>x[0]==='Rauchgasvergiftung')||pick(DIAG); m.patients.push({id:uid('pa'),diag:d[0],dep:d[1],na:false,state:'wait',veh:null}); } txt='Das Feuer hat sich ausgebreitet'; } else txt='Die Lage hat sich verschärft'; }
   else if(m.org==='rd'){ if(m.patients.length){ m.patients[0].na=true; txt='Der Zustand des Patienten verschlechtert sich, Notarzt erforderlich'; } else { const d=pick(DIAG); m.patients.push({id:uid('pa'),diag:d[0],dep:d[1],na:!!d[2],state:'wait',veh:null}); txt='Weitere Person verletzt'; } if(m.wl===2&&m.patients.length>1) add('RTW'); }
   else { m.pris+=1; add('FUSTW'); txt='Die Lage eskaliert, weitere Beteiligte vor Ort'; }
-  patientNeeds(m); if(m.pris) m.need.FUSTW=Math.max(m.need.FUSTW||0,Math.min(m.pris,4));
-  m.kw=m.kw.replace(/(\D*)(\d)/,(a,p,d)=>p+Math.min(5,+d+1)); m.reward=Math.round(m.reward*1.25);
+  patientNeeds(m); needArrest(m);
+  if(REG.kwUp) REG.kwUp(m); else m.kw=m.kw.replace(/(\D*)(\d)/,(a,p,d)=>p+Math.min(5,+d+1)); m.reward=Math.round(m.reward*1.25);
   radio('Leitstelle','ls',5,`Einsatz ${m.nr}: Lage verschlimmert sich. ${txt}. Bisher keine Einheit alarmiert.`); emit('mission:worse',{m,txt}); emit('mission',m); }
  function failMission(m){ m.done=true; m.failed=true; m.doneAt=S.clock; S.stats.failed++; rollDay(); S.today.failed++; const pen=Math.round(m.reward*.3);
-  money(-pen,'Übernahme Nachbarleitstelle'); radio('Leitstelle','ls',6,`Einsatz ${m.nr} ${m.explored?m.name:m.kw}: von der Nachbarleitstelle übernommen, weil keine Einheit kam. Kostenerstattung ${pen.toLocaleString('de-DE')} €.`);
+  money(-pen,'Übernahme Nachbarleitstelle'); radio('Leitstelle','ls',6,`Einsatz ${m.nr} ${m.explored?m.name:m.kw}: von der Nachbarleitstelle übernommen, weil keine Einheit kam. Kostenerstattung ${cur(pen)}.`);
   m.sent.map(veh).forEach(v=>{ if(v&&v.mission===m.id&&(v.fms===3||v.fms===4)) goHome(v); }); emit('mission:done',{m,pay:-pen,failed:true}); emit('mission',m); }
- function urgency(m){ if(m.done) return -1; const k=+(m.kw.match(/\d/)||[1])[0]; return (m.sent.length?0:100)+m.wl*30+k*10+(m.patients.some(p=>p.na)?15:0)+(m.big?60:0)+Math.min(20,(S.clock-m.t0)/MIN/2); }
+ function urgency(m){ if(m.done) return -1; const k=m.pr||+(m.kw.match(/\d/)||[1])[0]; return (m.sent.length?0:100)+m.wl*30+k*10+(m.patients.some(p=>p.na)?15:0)+(m.big?60:0)+Math.min(20,(S.clock-m.t0)/MIN/2); }
  function distOf(m){ const o=S.stations.filter(s=>HOSTS[stType(s).org].includes(s.type)&&(!m.explored||m.orgs.includes(stType(s).org))); return o.length?Math.min(...o.map(s=>km(s.ll,m.ll))):99; }
  function sortMissions(list,mode){ const f={neu:(a,b)=>b.t0-a.t0,prio:(a,b)=>urgency(b)-urgency(a),dist:(a,b)=>distOf(a)-distOf(b),lohn:(a,b)=>b.reward-a.reward}[mode]||((a,b)=>b.t0-a.t0); return list.slice().sort((a,b)=>a.done-b.done||f(a,b)); }
 
@@ -453,7 +458,7 @@ const G = (() => {
    (crew||[]).forEach(p=>p.busy=crewV.id); crewV.crew=(crew||[]).map(p=>p.id);
    for(const x of carrier?[carrier,v]:[v]){ x.mission=m.id; if(!m.sent.includes(x.id)) m.sent.push(x.id); x.fms=3; }
    const s=st(v.st); let delay=(wasHome&&s&&stType(s).delay)?stType(s).delay*6000:0;
-   if(delay&&s.type==='ff'){ const d=gdate(), h=d.getHours(), wd=d.getDay(); delay*=isNight()?1.35:(wd>0&&wd<6&&h>=6&&h<17)?1.2:1; }
+   if(delay&&VOL.includes(s.type)){ const d=gdate(), h=d.getHours(), wd=d.getDay(); delay*=isNight()?1.35:(wd>0&&wd<6&&h>=6&&h<17)?1.2:1; }
    const short=crew&&VT[crewV.type].crewMin&&crew.length<VT[crewV.type].crewMin;
    radio(crewV.call,VT[crewV.type].org,3,`Einsatz übernommen: ${m.kw}${m.explored?' '+m.name:''}, ${m.addr}.${short?' Rücken mit '+crew.length+' Kräften aus.':''}`); n++;
    const go=async()=>{ for(const x of carrier?[carrier,v]:[v]){ await routeTo(x,m.ll,true,{fn:'mission'}); } };
@@ -468,13 +473,13 @@ const G = (() => {
  function nbCity(){ const c=CITIES.filter(c=>c[0]!==S.city.name).map(c=>({c,d:km(S.city.ll,[c[1],c[2]])})).filter(x=>x.d>10).sort((a,b)=>a.d-b.d)[0]; return c?c.c:null; }
  function neighborQuote(mid){ const m=mission(mid); if(!m||m.done) return null; const left=leftAfterSent(m), units=[]; const nb=nbCity(); if(!nb) return null;
   for(const [r,n] of Object.entries(left)){ if(n<=0) continue; const cand=ROLES[r][1].filter(t=>VT[t]&&!VT[t].req.startsWith('veh:')), std=cand.filter(t=>VT[t].lvl<=5), norm=t=>t.replace(/[\s-]/g,'').toUpperCase(), same=ROLES[r][1].find(t=>VT[t]&&norm(t)===r), type=same||(std.length?std:cand).sort((a,b)=>VT[b].price-VT[a].price)[0]||ROLES[r][1][0]; if(!VT[type]) continue; for(let i=0;i<n;i++) units.push({r,type}); }
-  const per={fw:2500,rd:1800,pol:1500}; const cost=Math.round(units.reduce((a,u)=>a+per[VT[u.type].org],0)*(S.mode==='real'?1.25:1));
+  const per=REG.nbCost||{fw:2500,rd:1800,pol:1500}; const cost=Math.round(units.reduce((a,u)=>a+per[VT[u.type].org],0)*(S.mode==='real'?1.25:1));
   const dk=16, eta=Math.round(dk*1.35/Math.max(40,Math.min(...units.map(u=>VT[u.type].kmh),80))*60/(weather().v));
   return {units,cost,eta,from:nb[0],ll:[nb[1],nb[2]]}; }
  function neighborHelp(mid){ const m=mission(mid), q=neighborQuote(mid); if(!q||!q.units.length) throw new Error('Es fehlen keine Einheiten'); if(S.cash<q.cost) throw new Error('Nicht genug Geld');
   money(-q.cost,'Nachbarleitstelle '+q.from); const ang=Math.atan2(q.ll[1]-m.ll[1],q.ll[0]-m.ll[0]); const cnt={};
   for(const u of q.units){ const vt=VT[u.type]; cnt[u.type]=(cnt[u.type]||0)+1; const home=offset(m.ll,rnd(14,18),ang+rnd(-.4,.4)); const k=cnt[u.type];
-   const call=vt.org==='fw'?`Florian ${q.from} 9/${vt.kenner||'xx'}-${k}`:vt.org==='rd'?(vt.kenner?`Rotkreuz ${q.from} 9/${vt.kenner}-${k}`:`Christoph ${q.from.slice(0,8)} 9`):(vt.kenner?`${q.from} 19/${vt.kenner+k-1}`:`Edelweiß 9${k}`);
+   const call=REG.nbCall?REG.nbCall(vt,q.from,k,u.type):vt.org==='fw'?`Florian ${q.from} 9/${vt.kenner||'xx'}-${k}`:vt.org==='rd'?(vt.kenner?`Rotkreuz ${q.from} 9/${vt.kenner}-${k}`:`Christoph ${q.from.slice(0,8)} 9`):(vt.kenner?`${q.from} 19/${vt.kenner+k-1}`:`Edelweiß 9${k}`);
    const v={id:uid('v'),type:u.type,st:null,ext:true,nb:q.from,home,name:u.type,call,fms:3,ll:home.slice(),mods:[],crew:[],mission:m.id}; S.vehicles.push(v); m.sent.push(v.id);
    routeTo(v,m.ll,true,{fn:'mission'}); }
   m.idle=null; m.fresh=false; m.nbHelp=(m.nbHelp||0)+q.units.length; if(m.firstAlarm==null) m.firstAlarm=S.clock;
@@ -485,8 +490,8 @@ const G = (() => {
   if(v.arriveFn==='mission'){ const m=mission(v.mission); if(!m||m.done){ goHome(v); return; } v.fms=4; if(m.firstArrive==null) m.firstArrive=S.clock; radio(v.call,VT[v.type].org,4,`Am Einsatzort ${m.addr}.`);
    if(!m.arrived){ m.arrived=true; radio(v.call,VT[v.type].org,4,`Lage bestätigt: ${m.name}.${m.patients.length?' '+m.patients.length+' Patient'+(m.patients.length>1?'en':'')+'.':''}${m.pris?' '+m.pris+' Tatverdächtige.':''}`); }
    checkWork(m); emit('mission',m); }
-  else if(v.arriveFn==='hosp'){ v.fms=8; const h=S.hospitals.find(x=>x.id===v.dest); radio(v.call,'rd',8,`Am Transportziel ${h?h.name:''}.`); v.unloadAt=S.clock+5*MIN; }
-  else if(v.arriveFn==='cell'){ v.fms=8; const s=st(v.dest); radio(v.call,'pol',8,`Gefangene an ${s?s.name:''} übergeben.`); v.unloadAt=S.clock+4*MIN; }
+  else if(v.arriveFn==='hosp'){ v.fms=8; const h=S.hospitals.find(x=>x.id===v.dest); radio(v.call,VT[v.type].org,8,`Am Transportziel ${h?h.name:''}.`); v.unloadAt=S.clock+5*MIN; }
+  else if(v.arriveFn==='cell'){ v.fms=8; const s=st(v.dest); radio(v.call,VT[v.type].org,8,`Gefangene an ${s?s.name:''} übergeben.`); v.unloadAt=S.clock+4*MIN; }
   else if(v.arriveFn==='home'){ v.fms=2; v.ll=st(v.st)?st(v.st).ll.slice():v.ll; releaseCrew(v); v.mission=null; emit('vehicles'); }
   else if(v.arriveFn==='post'){ v.fms=2; const s=st(v.post); if(s) v.ll=s.ll.slice(); v.mission=null; radio(v.call,VT[v.type].org,2,`Einsatzbereit auf ${s?s.name:'Wache'} (verlegt).`); emit('vehicles'); }
   else if(v.arriveFn==='patrol'){ if(v.patrol&&v.fms===1){ v.patrol.i=(v.patrol.i+1)%v.patrol.pts.length; routeTo(v,v.patrol.pts[v.patrol.i],false,.65,{fn:'patrol'}); return; } }
@@ -499,25 +504,25 @@ const G = (() => {
   const tf=tacFac(m); m.tacUsed=tactics(m)?tactics(m).cur.n:null; m.rating=rate(m);
   m.done=true; m.doneAt=S.clock; const orgCount=new Set(m.sent.map(id=>VT[veh(id)?.type]?.org).filter(Boolean)).size; const bonus={1:0,2:.15,3:.3}[orgCount]||0; const pay=Math.round(m.reward*(1+bonus)*(S.mode==='real'?1.2:1)*m.rating.mult*(tf.pay||1));
   S.stats.stars=(S.stats.stars||0)+m.rating.stars; S.stats.rated=(S.stats.rated||0)+1; S.today.stars=(S.today.stars||0)+m.rating.stars; S.today.rated=(S.today.rated||0)+1;
-  money(pay,m.name); addXp(Math.round(m.reward/8)); S.stats.done[m.org]++; rollDay(); S.today[m.org]++; radio('Leitstelle','ls',2,`Einsatz ${m.nr} ${m.name}: abgeschlossen, Bewertung ${m.rating.stars} von 5 Sternen. ${pay.toLocaleString('de-DE')} € gutgeschrieben${bonus?' (inkl. '+bonus*100+' % Organisationsbonus)':''}.`);
+  money(pay,m.name); addXp(Math.round(m.reward/8)); S.stats.done[m.org]++; rollDay(); S.today[m.org]++; radio('Leitstelle','ls',2,`Einsatz ${m.nr} ${m.name}: abgeschlossen, Bewertung ${m.rating.stars} von 5 Sternen. ${cur(pay)} gutgeschrieben${bonus?' (inkl. '+bonus*100+' % Organisationsbonus)':''}.`);
   // Erfahrung für die eingesetzten Kräfte
   const gain=Math.round(10+Math.min(40,m.reward/500)+m.wl*5), promos=[];
   for(const v of m.sent.map(veh)) if(v&&!v.ext) for(const pid of v.crew||[]){ const p=person(pid); if(!p) continue; p.xp=(p.xp||0)+gain; p.ops=(p.ops||0)+1; checkPromo(p,promos); }
   if(promos.length){ promos.forEach(x=>radio('Leitstelle','ls',2,`Beförderung: ${x.p.name} ist jetzt ${x.to}.`)); emit('promoted',{list:promos}); }
-  const rtws=m.sent.map(veh).filter(v=>v&&!v.ext&&v.fms===4&&['RTW','S-RTW','NAW','KTW','KTW Typ B','RTH','ITH','ITW','Baby-NAW'].includes(v.type));
-  let pi=0; for(const v of rtws){ const p=m.patients[pi]; if(p){ p.state='transport'; p.veh=v.id; p.trans=tf.trans||1; v.patient=p; v.fms=S.settings.autoHosp?7:5; pi++; if(S.settings.autoHosp) toHospital(v.id,bestHospital(p,v).id); else radio(v.call,'rd',5,`Sprechwunsch: Patient (${p.diag}) versorgt, erbitte Zielklinik.`,'hosp:'+v.id); } }
+  const rtws=m.sent.map(veh).filter(v=>v&&!v.ext&&v.fms===4&&(REG.transport||['RTW','S-RTW','NAW','KTW','KTW Typ B','RTH','ITH','ITW','Baby-NAW']).includes(v.type));
+  let pi=0; for(const v of rtws){ const p=m.patients[pi]; if(p){ p.state='transport'; p.veh=v.id; p.trans=tf.trans||1; v.patient=p; v.fms=S.settings.autoHosp?7:5; pi++; if(S.settings.autoHosp) toHospital(v.id,bestHospital(p,v).id); else radio(v.call,VT[v.type].org,5,`Sprechwunsch: Patient (${p.diag}) versorgt, erbitte Zielklinik.`,'hosp:'+v.id); } }
   m.patients.forEach(p=>{if(p.state==='wait')p.state='done'});
-  let pr=m.pris; const pols=m.sent.map(veh).filter(v=>v&&!v.ext&&v.fms===4&&VT[v.type].org==='pol').sort((a,b)=>(b.type==='GefKw')-(a.type==='GefKw'));
-  for(const v of pols){ if(pr<=0) break; const cap=v.type==='GefKw'?8:v.type.includes('GruKw')?4:1; const n=Math.min(cap,pr); v.prisoners=n; pr-=n; v.fms=5; radio(v.call,'pol',5,`Sprechwunsch: ${n} Festgenommene${n>1?'':'r'} an Bord, erbitte Zuweisung.`,'cell:'+v.id); }
+  let pr=m.pris; const pols=m.sent.map(veh).filter(v=>v&&!v.ext&&v.fms===4&&isLaw(VT[v.type].org)&&(!REG.arrCap||REG.arrCap(v.type)>0)).sort((a,b)=>REG.arrCap?REG.arrCap(b.type)-REG.arrCap(a.type):(b.type==='GefKw')-(a.type==='GefKw'));
+  for(const v of pols){ if(pr<=0) break; const cap=REG.arrCap?REG.arrCap(v.type):v.type==='GefKw'?8:v.type.includes('GruKw')?4:1; const n=Math.min(cap,pr); v.prisoners=n; pr-=n; v.fms=5; radio(v.call,VT[v.type].org,5,`Sprechwunsch: ${n} Festgenommene${n>1?'':'r'} an Bord, erbitte Zuweisung.`,'cell:'+v.id); }
   m.sent.map(veh).forEach(v=>{ if(v&&(v.fms===4||v.fms===3)&&!v.patient&&!v.prisoners) goHome(v); });
   emit('mission:done',{m,pay,rating:m.rating}); emit('mission',m); save();
  }
  function bestHospital(p,v){ const o=hospOptions(v); return (o.find(x=>x.fit&&x.free>0)||o.find(x=>x.free>0)||o[0]).h; }
- async function toHospital(vid,hid){ const v=veh(vid),h=S.hospitals.find(x=>x.id===hid); if(!v||!h) return; if(v.patient&&bedFree(h,v.patient.dep)<=0&&hospOptions(v).some(x=>x.free>0)) throw new Error(h.name+' hat sich für '+(h.dep.includes(v.patient.dep)?v.patient.dep:'diesen Patienten')+' abgemeldet'); v.fms=7; v.dest=hid; S.radio.forEach(r=>{if(r.req==='hosp:'+vid)r.req=null}); radio(v.call,'rd',7,`Patient aufgenommen, Transport nach ${h.name}.`); await routeTo(v,h.ll,!!(v.patient&&v.patient.na),{fn:'hosp'}); emit('vehicles'); emit('radio'); save(); }
- async function toCell(vid,sid){ const v=veh(vid),s=st(sid); if(!v||!s) return; v.fms=7; v.dest=sid; S.radio.forEach(r=>{if(r.req==='cell:'+vid)r.req=null}); radio(v.call,'pol',7,`Transport der Festgenommenen zu ${s.name}.`); await routeTo(v,s.ll,false,{fn:'cell'}); emit('vehicles'); emit('radio'); save(); }
+ async function toHospital(vid,hid){ const v=veh(vid),h=S.hospitals.find(x=>x.id===hid); if(!v||!h) return; if(v.patient&&bedFree(h,v.patient.dep)<=0&&hospOptions(v).some(x=>x.free>0)) throw new Error(h.name+' hat sich für '+(h.dep.includes(v.patient.dep)?v.patient.dep:'diesen Patienten')+' abgemeldet'); v.fms=7; v.dest=hid; S.radio.forEach(r=>{if(r.req==='hosp:'+vid)r.req=null}); radio(v.call,VT[v.type].org,7,`Patient aufgenommen, Transport nach ${h.name}.`); await routeTo(v,h.ll,!!(v.patient&&v.patient.na),{fn:'hosp'}); emit('vehicles'); emit('radio'); save(); }
+ async function toCell(vid,sid){ const v=veh(vid),s=st(sid); if(!v||!s) return; v.fms=7; v.dest=sid; S.radio.forEach(r=>{if(r.req==='cell:'+vid)r.req=null}); radio(v.call,VT[v.type].org,7,`Transport der Festgenommenen zu ${s.name}.`); await routeTo(v,s.ll,false,{fn:'cell'}); emit('vehicles'); emit('radio'); save(); }
  async function goHome(v){ v.fms=1; v.patient=null; v.prisoners=0; v.pendingGo=false;
   if(v.ext){ radio(v.call,VT[v.type].org,1,`Einsatzbereit, Rückfahrt in den Bereich ${v.nb}.`); await routeTo(v,v.home,false,{fn:'leave'}); emit('vehicles'); return; }
-  if(v.patrol){ const pts=v.patrol.pts; let k=0; pts.forEach((p,i)=>{ if(km(v.ll,p)<km(v.ll,pts[k])) k=i; }); v.patrol.i=k; radio(v.call,'pol',1,`Einsatzbereit, Streife ${v.patrol.name} fortgesetzt.`); await routeTo(v,pts[k],false,.65,{fn:'patrol'}); emit('vehicles'); return; }
+  if(v.patrol){ const pts=v.patrol.pts; let k=0; pts.forEach((p,i)=>{ if(km(v.ll,p)<km(v.ll,pts[k])) k=i; }); v.patrol.i=k; radio(v.call,VT[v.type].org,1,`Einsatzbereit, Streife ${v.patrol.name} fortgesetzt.`); await routeTo(v,pts[k],false,.65,{fn:'patrol'}); emit('vehicles'); return; }
   if(v.post&&st(v.post)){ const p=st(v.post); radio(v.call,VT[v.type].org,1,`Einsatzbereit über Funk, Rückfahrt zum Standort ${p.name}.`); await routeTo(v,p.ll,false,{fn:'post'}); emit('vehicles'); return; }
   const s=st(v.st); radio(v.call,VT[v.type].org,1,'Einsatzbereit über Funk, Rückfahrt zur Wache.'); if(!s){ v.fms=2; releaseCrew(v); return; } await routeTo(v,s.ll,false,{fn:'home'}); emit('vehicles'); }
  function ackNachf(rid){ const r=S.radio.find(x=>x.id===rid); if(r) r.req=null; emit('radio'); }
@@ -550,7 +555,7 @@ const G = (() => {
   return {path:straight(a,b),km:km(a,b)*1.35,raw:true};
  }
  const routing=new Map(); let rtok=0;
- const isAir = v => { const g=VT[v.type].group; return ['Luftrettung','Luft','Wasserschutz'].includes(g)||v.type==='MZB'; };
+ const isAir = v => { const g=VT[v.type].group; return (REG.air||['Luftrettung','Luft','Wasserschutz']).includes(g)||v.type==='MZB'; };
  async function routeTo(v,to,sig,...o){ const fac=o.find(x=>typeof x==='number')||1, opt=o.find(x=>x&&typeof x==='object')||{}, vt=VT[v.type], air=isAir(v), tok=++rtok, S0=S; routing.set(v.id,tok); v.moving=false; v.path=null; v.arriveFn=null;
   const r=await route(v.ll.slice(),to,air); if(routing.get(v.id)!==tok||S!==S0) return false; routing.delete(v.id); if(!veh(v.id)) return false; startPath(v,r,sig,fac); if(opt.fn) v.arriveFn=opt.fn; return true; }
  function startPath(v,r,sig,fac){ const vt=VT[v.type], air=isAir(v); const wx=air?(S.weather.k==='sturm'||S.weather.k==='gewitter'||S.weather.k==='nebel'?.8:1):weather().v;
@@ -574,15 +579,15 @@ const G = (() => {
  /* ---------- Geokodierung (echte Adressen und Bundesland, nur online) ---------- */
  function geocode(m){ if(!online) return; geoQueue.push({k:'m',id:m.id}); pump(); }
  function geoState(s){ if(!online) return; geoQueue.push({k:'s',id:s.id}); pump(); }
- const stateFromAddr = a => a&&(STATE_BY_NAME[a.state]||(a['ISO3166-2-lvl4']&&a['ISO3166-2-lvl4'].replace('DE-','')));
+ const stateFromAddr = a => a&&(STATE_BY_NAME[a.state]||(a['ISO3166-2-lvl4']&&a['ISO3166-2-lvl4'].replace(REG.iso+'-','')));
  async function pump(){ if(geoBusy||!geoQueue.length) return; geoBusy=true; const q=geoQueue.shift();
   try{ if(q.k==='m'){ const m=mission(q.id); if(m&&!m.sent.length){ const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&lat=${m.ll[1]}&lon=${m.ll[0]}`,{headers:{'Accept-Language':'de'}}); const j=await r.json();
-     if(j&&j.address&&!m.sent.length){ const a=j.address; const road=a.road||a.pedestrian||a.footway||a.path; if(road){ const ad=road+(a.house_number?' '+a.house_number:''); if(m.pcat==='autobahn'){ m.addr=m.place||road; } else if(m.place){ m.addr=m.place+', '+ad; } else { m.addr=ad; if(j.lat) m.ll=[+j.lon,+j.lat]; } m.district=a.suburb||a.city_district||a.village||a.town||''; emit('mission',m); } } } }
+     if(j&&j.address&&!m.sent.length){ const a=j.address; const road=a.road||a.pedestrian||a.footway||a.path; if(road){ const ad=REG.addr?(a.house_number?REG.addr(road,a.house_number):road):road+(a.house_number?' '+a.house_number:''); if(m.pcat==='autobahn'){ m.addr=m.place||road; } else if(m.place){ m.addr=m.place+', '+ad; } else { m.addr=ad; if(j.lat) m.ll=[+j.lon,+j.lat]; } m.district=a.suburb||a.city_district||a.village||a.town||''; emit('mission',m); } } } }
    else { const s=st(q.id); if(s){ const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=8&lat=${s.ll[1]}&lon=${s.ll[0]}`,{headers:{'Accept-Language':'de'}}); const j=await r.json(); const c=stateFromAddr(j&&j.address);
      if(c&&STATES[c]&&c!==s.state){ s.state=c; S.people.filter(p=>p.st===s.id).forEach(p=>setRank(p)); emit('stations'); save(); } } } }catch(e){}
   setTimeout(()=>{geoBusy=false;pump()},1100); }
  async function searchCity(q){ const local=CITIES.filter(c=>c[0].toLowerCase().includes(q.toLowerCase())).map(c=>({name:c[0],ll:[c[1],c[2]],sub:STATES[c[3]].name,state:c[3]}));
-  try{ const ctl=new AbortController(); setTimeout(()=>ctl.abort(),3500); const r=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=de&addressdetails=1&limit=8&q=${encodeURIComponent(q)}`,{signal:ctl.signal,headers:{'Accept-Language':'de'}});
+  try{ const ctl=new AbortController(); setTimeout(()=>ctl.abort(),3500); const r=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=${REG.iso.toLowerCase()}&addressdetails=1&limit=8&q=${encodeURIComponent(q)}`,{signal:ctl.signal,headers:{'Accept-Language':'de'}});
    const j=await r.json(); const web=j.filter(x=>['city','town','village','administrative','suburb','municipality','hamlet'].includes(x.type)||x.class==='place'||x.class==='boundary').map(x=>{ const ll=[+x.lon,+x.lat], c=stateFromAddr(x.address)||stateNear(ll); return {name:x.name,ll,sub:x.display_name.split(',').slice(1,3).join(',').trim(),state:STATES[c]?c:stateNear(ll)}; });
    return web.length?web:local; }catch(e){ return local; } }
 
@@ -597,7 +602,7 @@ const G = (() => {
    if(v.moving&&v.path){ const f=(S.clock-v.t0)/v.dur; v.ll=posAlong(v.path,progress(v)); if(f>=1){ if(v.arriveFn==='mission'&&!v.raw&&!isAir(v)) v.tail=tailOf(v.path); v.raw=false; v.moving=false; v.path=null; onArrive(v); } }
    if(v.unloadAt&&S.clock>=v.unloadAt){ v.unloadAt=null; if(v.patient){ const h=S.hospitals.find(x=>x.id===v.dest); const bonus=h&&h.own?1.5:1, fit=h&&h.dep.includes(v.patient.dep); if(h){ h.occ=(h.occ||[]).filter(o=>o.until>S.clock); h.occ.push({dep:fit?v.patient.dep:h.dep[0],until:S.clock+rnd(4,10)*HOUR}); }
      money(Math.round((fit?450:250)*bonus*(v.patient.trans||1)),'Patiententransport'); S.stats.patients++; S.today.pat++; v.patient.state='done'; }
-    if(v.prisoners){ const s=st(v.dest); const b=s&&s.ext.includes('Zellentrakt')?1.5:1; money(Math.round(500*v.prisoners*b),'Gefangene'); S.stats.prisoners+=v.prisoners; S.today.pris+=v.prisoners; } goHome(v); }
+    if(v.prisoners){ const s=st(v.dest); const b=s&&s.ext.includes(REG.cells||'Zellentrakt')?1.5:1; money(Math.round(500*v.prisoners*b),'Gefangene'); S.stats.prisoners+=v.prisoners; S.today.pris+=v.prisoners; } goHome(v); }
   }
   const T=ESC_T();
   for(const m of S.missions){ if(m.done) continue;
@@ -614,8 +619,8 @@ const G = (() => {
  }
  setInterval(save,20000); addEventListener('beforeunload',save);
 
- const FMS_T={1:'Einsatzbereit über Funk',2:'Einsatzbereit auf Wache',3:'Einsatz übernommen',4:'Am Einsatzort',5:'Sprechwunsch',6:'Nicht einsatzbereit',7:'Patient/Gefangene an Bord',8:'Am Transportziel'};
- return {get S(){return S},ESC_T,RATES,rateOf,maxOpen,maxWait,spawnGap,canHelp,progress,realStations,VT,ROLE_OF,COURSE,FMS_T,MIN,HOUR,WX,EV_TYPES,get MISSIONS(){return MISSIONS},set online(x){online=x},get online(){return online},paused:false,
+ const FMS_T=REG.fms||{1:'Einsatzbereit über Funk',2:'Einsatzbereit auf Wache',3:'Einsatz übernommen',4:'Am Einsatzort',5:'Sprechwunsch',6:'Nicht einsatzbereit',7:'Patient/Gefangene an Bord',8:'Am Transportziel'};
+ return {get S(){return S},ORGS,isLaw,arrRole,cur,NOVEH,VOL,ESC_T,RATES,rateOf,maxOpen,maxWait,spawnGap,canHelp,progress,realStations,VT,ROLE_OF,COURSE,FMS_T,MIN,HOUR,WX,EV_TYPES,get MISSIONS(){return MISSIONS},set online(x){online=x},get online(){return online},paused:false,
   on:f=>listeners.push(f),emit,save,slots,load,del,exportCode,importCode,newGame,loadMissions,km,clockStr,dateStr,day,gdate,daylight,isNight,weather,activeEvents,upcoming,xpNeed,dailyCost,own,
   st,veh,person,mission,stType,slotsOf,staffCap,upCost,canBuild,build,upgrade,buildExt,renameStation,sellStation,reqMissing,nextCall,buyVehicle,renameVehicle,setFms6,sellVehicle,moveVehicle,isFree,crewIssue,hostOk,isSuper,sig,
   hotspots,patrol,endPatrol,patrolling,cordons,PATROL_TYPES,

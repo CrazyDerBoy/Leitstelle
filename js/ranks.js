@@ -60,7 +60,7 @@ const PLAYER_RANKS = [[1,'Disponent in Ausbildung',0],[3,'Disponent',0],[5,'Disp
 const RD_ORDER = ['Rettungssanitäter','Pilot','Notfallsanitäter','Praxisanleiter','Stellvertretender Rettungswachenleiter','Rettungswachenleiter','Notarzt','Leitender Notarzt'];
 
 /* Weibliche Formen */
-function fem(t){ if(!t) return t; const map={'Feuerwehrmann-Anwärter':'Feuerwehrfrau-Anwärterin','Feuerwehranwärter':'Feuerwehranwärterin','Brandamtmann':'Brandamtfrau','Leiter der Leitstelle':'Leiterin der Leitstelle','Stellvertretender Leiter der Leitstelle':'Stellvertretende Leiterin der Leitstelle','Stellvertretender Rettungswachenleiter':'Stellvertretende Rettungswachenleiterin','Disponent in Ausbildung':'Disponentin in Ausbildung'};
+function fem(t){ if(!t) return t; if(REG.fem) return REG.fem(t); const map={'Feuerwehrmann-Anwärter':'Feuerwehrfrau-Anwärterin','Feuerwehranwärter':'Feuerwehranwärterin','Brandamtmann':'Brandamtfrau','Leiter der Leitstelle':'Leiterin der Leitstelle','Stellvertretender Leiter der Leitstelle':'Stellvertretende Leiterin der Leitstelle','Stellvertretender Rettungswachenleiter':'Stellvertretende Rettungswachenleiterin','Disponent in Ausbildung':'Disponentin in Ausbildung'};
  if(map[t]) return map[t]; let s=t.replace(/^Erster /,'Erste ').replace(/feuerwehrmann$/i,m=>m[0]==='F'?'Feuerwehrfrau':'feuerwehrfrau').replace(/^Feuerwehrmann$/,'Feuerwehrfrau');
  return s.split(' ').map(w=>/(meister|kommissar|inspektor|direktor|anwärter|führer|leiter|anleiter|Disponent)$/.test(w)?w+'in':/rat$/.test(w)?w.replace(/rat$/,'rätin'):w).join(' ').replace('Erste Erste','Erste'); }
 

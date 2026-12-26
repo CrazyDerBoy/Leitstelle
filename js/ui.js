@@ -3,17 +3,16 @@
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ic=(n,s)=>`<svg class="i" viewBox="0 0 24 24"${s?` style="width:${s}px;height:${s}px"`:''}>${UI_ICONS[n]}</svg>`;
-const eur=n=>Math.round(n).toLocaleString('de-DE')+' €';
-const mio=n=>Math.abs(n)>=1e6?(n/1e6).toLocaleString('de-DE',{maximumFractionDigits:2})+' Mio €':eur(n);
-const ORG={fw:'Feuerwehr',rd:'Rettungsdienst',pol:'Polizei'};
-const ORGI={fw:'flame',rd:'cross',pol:'shield'};
+const eur=REG.cur||(n=>Math.round(n).toLocaleString('de-DE')+' €');
+const mio=REG.mio||(n=>Math.abs(n)>=1e6?(n/1e6).toLocaleString('de-DE',{maximumFractionDigits:2})+' Mio €':eur(n));
+const OK_=Object.keys(REG.orgs), ORG=Object.fromEntries(OK_.map(o=>[o,REG.orgs[o].n])), ORGI=Object.fromEntries(OK_.map(o=>[o,REG.orgs[o].i]));
 const S=()=>G.S;
 let tt; function toast(t){ const e=$('toast'); e.textContent=t; e.classList.add('on'); clearTimeout(tt); tt=setTimeout(()=>e.classList.remove('on'),2600); }
 const tryDo=f=>{ try{ f(); }catch(e){ toast(e.message); SFX.play('error'); } };
 
 /* ---------- Ton (Klangerzeugung in sound.js) ---------- */
-function newMissionSound(m){ if(m.big) return SFX.play('alarm_big',{gap:3000}); if(m.ev) SFX.play('alarm_event',{gap:4000}); if(m.org!=='fw') return SFX.play('alarm_'+m.org,{gap:700}); const st=S().stations.filter(x=>['ff','bf','flfw','superfw'].includes(x.type)).sort((a,b)=>G.km(a.ll,m.ll)-G.km(b.ll,m.ll))[0]; SFX.play(st&&st.type==='ff'?'alarm_ff':'alarm_fw',{gap:700}); }
-function departSound(d){ const vs=(d.m.sent||[]).slice(-d.n).map(G.veh).filter(Boolean); const org=vs[0]?G.VT[vs[0].type].org:d.m.org; SFX.play('dispatch',{gap:150}); SFX.play('horn_'+org,{delay:.7,dur:3.1,gain:M.map&&M.map.getZoom()>=15?.22:.4,gap:5000}); SFX.play('depart',{delay:.35,gain:.6,gap:1500}); }
+function newMissionSound(m){ if(m.big) return SFX.play('alarm_big',{gap:3000}); if(m.ev) SFX.play('alarm_event',{gap:4000}); if(m.org!=='fw') return SFX.play(REG.alarm?REG.alarm(m.org):'alarm_'+m.org,{gap:700}); const st=S().stations.filter(x=>STATION_TYPES[x.type].org==='fw'&&!G.NOVEH.includes(x.type)).sort((a,b)=>G.km(a.ll,m.ll)-G.km(b.ll,m.ll))[0]; SFX.play(st&&G.VOL.includes(st.type)?'alarm_ff':'alarm_fw',{gap:700}); }
+function departSound(d){ const vs=(d.m.sent||[]).slice(-d.n).map(G.veh).filter(Boolean); const org=vs[0]?G.VT[vs[0].type].org:d.m.org; SFX.play('dispatch',{gap:150}); SFX.play(REG.horn?REG.horn(org):'horn_'+org,{delay:.7,dur:3.1,gain:M.map&&M.map.getZoom()>=15?.22:.4,gap:5000}); SFX.play('depart',{delay:.35,gain:.6,gap:1500}); }
 
 /* ---------- Dialoge ---------- */
 function dlg(html){ if(!$('dlg').classList.contains('on')) SFX.play('open'); $('dlgBox').innerHTML=html; $('dlg').classList.add('on'); }
@@ -115,17 +114,17 @@ function enterGame(isNew){
 }
 function firstStation(){
  dlg(`<h2>Deine erste Wache</h2><p class="lead">Wähle, womit du anfängst. Danach tippst du auf der Karte den Standort an. Du bekommst die Wache mit Personal und zwei Fahrzeugen.</p>
- ${['bf','ff','rw','pw'].map(k=>{const t=STATION_TYPES[k];return`<button class="row c-${t.org}" data-k="${k}"><span class="dot"></span><span><span class="t1">${t.name}</span><br><span class="t2">${t.desc}</span></span><span class="t1" style="font-size:14px">${mio(t.price)}</span></button>`}).join('')}`);
+ ${(REG.firstSt||['bf','ff','rw','pw']).map(k=>{const t=STATION_TYPES[k];return`<button class="row c-${t.org}" data-k="${k}"><span class="dot"></span><span><span class="t1">${t.name}</span><br><span class="t2">${t.desc}</span></span><span class="t1" style="font-size:14px">${mio(t.price)}</span></button>`}).join('')}`);
  $('dlgBox').querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{ closeDlg(); placeStation(b.dataset.k,true); });
 }
-async function placeStation(type,first){ if(G.online&&!(S().poi&&S().poi.v)&&type!=='kh'){ dlg('<h2>Echte Wachen werden gesucht</h2><p class="lead">OpenStreetMap wird nach Wachen in deinem Gebiet durchsucht.</p>'); const t0=Date.now(); poiLoad(); while(Date.now()-t0<9000&&!(S().poi&&S().poi.v)) await new Promise(r=>setTimeout(r,250)); closeDlg(); } const t=STATION_TYPES[type], real=['kh'].includes(type)?[]:G.realStations(t.org,S().city.ll).slice(0,12); if(real.length&&['bf','ff','rw','pw','flfw','bepo','sek'].includes(type)){
+async function placeStation(type,first){ if(G.online&&!(S().poi&&S().poi.v)&&type!=='kh'){ dlg('<h2>Echte Wachen werden gesucht</h2><p class="lead">OpenStreetMap wird nach Wachen in deinem Gebiet durchsucht.</p>'); const t0=Date.now(); poiLoad(); while(Date.now()-t0<9000&&!(S().poi&&S().poi.v)) await new Promise(r=>setTimeout(r,250)); closeDlg(); } const t=STATION_TYPES[type], real=['kh'].includes(type)?[]:G.realStations(t.org,S().city.ll,type).slice(0,12); if(real.length&&!G.NOVEH.includes(type)){
   dlg(`<h2>Standort wählen</h2><p class="lead">Übernimm eine Wache, die es hier wirklich gibt, oder wähle selbst einen Platz.</p><button class="row" id="plF" style="--c:#18181b"><span class="dot"></span><span><span class="t1">Selbst auf der Karte wählen</span><br><span class="t2">Tippe ein Haus an, es wird zur Wache</span></span><span></span></button><h3 class="sec">Echte Wachen in ${esc(S().city.name)}</h3>${real.map((r,i)=>`<button class="row c-${t.org}" data-r="${i}"><span class="dot"></span><span><span class="t1">${esc(r.name)}</span><br><span class="t2">${r.d.toFixed(1)} km vom Zentrum</span></span><span></span></button>`).join('')}<div style="margin-top:12px"><button class="btn ghost" id="plX" style="width:100%">Abbrechen</button></div>`);
   $('plX').onclick=()=>{ closeDlg(); if(first&&!S().stations.length) firstStation(); }; $('plF').onclick=()=>{ closeDlg(); pickSite(type,first); }; $('dlgBox').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{ const r=real[+b.dataset.r]; closeDlg(); go('karte'); M.flyTo(r.ll,17,{duration:1200}); buildAt(type,r.ll,first,r.name); }); return; }
  pickSite(type,first); }
-function pickSite(type,first){ $('placeTxt').textContent=`Haus oder Platz für „${STATION_TYPES[type].name}“ antippen`; go('karte'); M.pickPoint(ll=>{ if(M.isWater(ll)&&type!=='wsp'){ toast('Hier ist Wasser, bitte an Land bauen'); pickSite(type,first); return; } buildAt(type,ll,first,defaultName(type)); }); }
+function pickSite(type,first){ $('placeTxt').textContent=`Haus oder Platz für „${STATION_TYPES[type].name}“ antippen`; go('karte'); M.pickPoint(ll=>{ if(M.isWater(ll)&&type!==(REG.waterSt||'wsp')){ toast('Hier ist Wasser, bitte an Land bauen'); pickSite(type,first); return; } buildAt(type,ll,first,defaultName(type)); }); }
 async function buildAt(type,ll,first,def){ const name=await ask('Wache benennen','Name der Wache',def,40); if(name===null||name===undefined){ if(first&&!S().stations.length) firstStation(); return; }
  tryDo(()=>{ const s=G.build(type,ll,name||def); toast(s.name+' gebaut'); M.sync(H); M.ease(ll,{zoom:16.8}); if(first) setTimeout(()=>toast('Der erste Einsatz kommt gleich'),2600); }); hud(); }
-function defaultName(type){ const S_=S(); const t=STATION_TYPES[type]; const n=S_.stations.filter(s=>STATION_TYPES[s.type].org===t.org).length+1; return {ff:'FF '+S_.city.name+(n>1?' '+n:''),bf:'Feuerwache '+n,rw:'Rettungswache '+n,pw:'Polizeirevier '+n}[type]||t.name; }
+function defaultName(type){ const S_=S(); const t=STATION_TYPES[type]; const n=S_.stations.filter(s=>STATION_TYPES[s.type].org===t.org).length+1; return REG.stName?REG.stName(type,n,S_.city.name,S_.state):{ff:'FF '+S_.city.name+(n>1?' '+n:''),bf:'Feuerwache '+n,rw:'Rettungswache '+n,pw:'Polizeirevier '+n}[type]||t.name; }
 $('placeX').onclick=()=>M.cancelPick();
 
 /* ---------- HUD ---------- */
@@ -178,7 +177,7 @@ function renderPeek(){ if(!pk||!S()) return; const s=S(), k=pk.k, id=pk.id; let 
    <div class="btns">${B('follow','target',M.following===v.id?'Folgen beenden':'Folgen')}${!v.ext?B('open','list','Fahrzeug öffnen'):''}${G.PATROL_TYPES.includes(v.type)&&!v.ext?(v.patrol?B('endpatrol','x','Streife beenden'):G.isFree(v)?B('patrol','radar','Auf Streife'):''):''}</div>`; }
  if(k==='s'){ const x=G.st(id); if(!x){ closePeek(); return; } const t=G.stType(x), vs=s.vehicles.filter(v=>v.st===x.id), free=vs.filter(G.isFree).length;
   h=`<div class="pkh c-${t.org}"><span class="tile">${ic('home',18)}</span><span><b>${esc(x.name)}</b><br><span class="t2">${esc(t.name)} · Stufe ${x.lvl}/${t.max}</span></span></div>
-   <div class="t2" style="margin:8px 0 2px">${vs.length} Fahrzeuge, davon ${free} frei · ${s.people.filter(p=>p.st===x.id).length} Personal${x.type==='ff'?' · '+G.ffAvail(x).here+' Ehrenamtliche erreichbar':''}</div><div class="btns">${B('open','list','Wache öffnen')}</div>`; }
+   <div class="t2" style="margin:8px 0 2px">${vs.length} Fahrzeuge, davon ${free} frei · ${s.people.filter(p=>p.st===x.id).length} Personal${G.VOL.includes(x.type)?' · '+G.ffAvail(x).here+' Ehrenamtliche erreichbar':''}</div><div class="btns">${B('open','list','Wache öffnen')}</div>`; }
  if(k==='h'){ const x=s.hospitals.find(h=>h.id===id); if(!x){ closePeek(); return; } const full=x.dep.filter(d=>!G.bedFree(x,d));
   h=`<div class="pkh"><span class="tile" style="background:#dc2626;color:#fff">${ic('hosp',18)}</span><span><b>${esc(x.name)}</b><br><span class="t2">${x.dep.length} Fachabteilungen</span></span></div><div class="t2" style="margin:8px 0 2px">${full.length?'Abgemeldet: '+full.map(esc).join(', '):'Alle Abteilungen nehmen auf'}</div><div class="btns">${B('open','list','Klinik öffnen')}</div>`; }
  $('peek').innerHTML=`<button class="pkx" data-pk="x" aria-label="Schließen">${ic('x',16)}</button>`+h; }
@@ -202,19 +201,19 @@ function open(v,id){ go(v,id); const S_=S(); const ll=v==='einsatz'?G.mission(id
 const WIDE=['fuhrpark','personal','wachen','kauf','stats','sbpick'];
 function filterDlg(){ const s=S(); const F=s.settings.filter; const T=(k,n,d)=>`<div class="toggle"><span><b>${n}</b>${d?`<br><span class="t2">${d}</span>`:''}</span><input type="checkbox" data-fk="${k}" ${(k==='open'?F[k]:F[k]!==false)?'checked':''}></div>`;
  dlg(`<h2>Kartenfilter</h2><p class="lead">Was soll auf der Karte zu sehen sein? Die Auswahl wird gespeichert.</p>
- <h3 class="sec" style="margin-top:0">Bereiche</h3>${T('fw','Feuerwehr')}${T('rd','Rettungsdienst')}${T('pol','Polizei')}
+ <h3 class="sec" style="margin-top:0">Bereiche</h3>${OK_.map(o=>T(o,ORG[o])).join('')}
  <h3 class="sec">Ebenen</h3>${T('mis','Einsätze')}${T('stn','Wachen')}${T('veh','Fahrzeuge unterwegs')}${T('route','Routen der Fahrzeuge')}${T('fx','Rauch und Feuer an Einsatzstellen')}${T('hosp','Öffentliche Krankenhäuser')}${T('open','Nur offene Einsätze','Erledigte Einsätze ausblenden')}
  <div class="btns" style="margin-top:14px"><button class="btn ghost" id="fR" style="flex:1">Alles zeigen</button><button class="btn" id="fX" style="flex:1">Fertig</button></div>`);
  $('dlgBox').querySelectorAll('[data-fk]').forEach(i=>i.onchange=()=>{ F[i.dataset.fk]=i.checked; G.save(); M.sync(H); hud(); });
- $('fR').onclick=()=>{ Object.assign(F,{fw:true,rd:true,pol:true,mis:true,stn:true,veh:true,hosp:true,open:false}); G.save(); M.sync(H); hud(); filterDlg(); }; $('fX').onclick=closeDlg; }
-const chips=(list=[['alle','Alle'],['fw','Feuerwehr'],['rd','Rettungsdienst'],['pol','Polizei']])=>`<div class="chips">${list.map(([k,n])=>`<button class="chip" data-f="${k}" aria-pressed="${filt===k}">${n}</button>`).join('')}</div>`;
+ $('fR').onclick=()=>{ Object.assign(F,{...Object.fromEntries(OK_.map(o=>[o,true])),mis:true,stn:true,veh:true,hosp:true,open:false}); G.save(); M.sync(H); hud(); filterDlg(); }; $('fX').onclick=closeDlg; }
+const chips=(list=[['alle','Alle'],...OK_.filter(o=>OK_.length<5||!S()||view==='sbpick'||S().stations.some(s=>STATION_TYPES[s.type].org===o)).map(o=>[o,ORG[o]])])=>`<div class="chips">${list.map(([k,n])=>`<button class="chip" data-f="${k}" aria-pressed="${filt===k}">${n}</button>`).join('')}</div>`;
 const tabs=(T)=>{ if(!tab) tab=T[0][0]; return `<div class="tabs">${T.map(([k,n])=>`<button data-tab="${k}" aria-pressed="${tab===k}">${n}</button>`).join('')}</div>`; };
 const edit=(act,id)=>`<button class="edit" data-act="${act}" data-id="${id}" aria-label="Umbenennen">${ic('edit',15)}</button>`;
 let lastR=0;
 function render(force){
  const nav={einsatz:'einsaetze',wache:'wachen',fahrzeug:'fuhrpark',kauf:'fuhrpark',person:'personal',klinik:'wachen',rang:'',sbpick:'sandbox'}[view]??view;
  document.querySelectorAll('#side .sq').forEach(b=>b.setAttribute('aria-current',b.dataset.v===nav));
- if(view!=='karte') closePeek(); $('sheet').classList.toggle('closed',view==='karte'); $('sheet').classList.toggle('wide',WIDE.includes(view)); M.setCover(view==='abdeckung'&&S()?(covOrg||S().settings.cover||'rd'):null);
+ if(view!=='karte') closePeek(); $('sheet').classList.toggle('closed',view==='karte'); $('sheet').classList.toggle('wide',WIDE.includes(view)); M.setCover(view==='abdeckung'&&S()?(covOrg||S().settings.cover||REG.cover[0]):null);
  if(view==='karte'||!S()) return; const R=V[view]; if(!R) return;
  const sb=$('sBody'); if(!force&&sb.contains(document.activeElement)&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
  const key=view+cur+tab, same=sb.dataset.k===key, y=sb.scrollTop; $('sTools').innerHTML=''; $('sSub').textContent='';
@@ -265,7 +264,7 @@ function funkRow(r){ const s=S(); let acts='';
  if(r.req&&r.req.startsWith('hosp:')){ const v=G.veh(r.req.slice(5)); if(v&&v.patient){ const ok=G.hospOptions(v), any=ok.some(x=>x.free>0);
   acts=`<div class="t2" style="margin-top:6px">Patient braucht: <b>${esc(v.patient.dep)}</b>${v.patient.na?' · Notarzt':''}</div><div class="btns" style="margin-top:6px">${ok.slice(0,5).map(({h,d,fit,free})=>`<button class="btn ghost sm" data-act="hosp" data-v="${v.id}" data-h="${h.id}" ${!free&&any?'disabled':''} style="${fit&&free?'':'opacity:.7'}">${ic('hosp',15)}${esc(h.name)} · ${d.toFixed(1)} km · ${!fit?'ohne '+esc(v.patient.dep):free?free+' frei':'abgemeldet'}${h.own?' · eigene':''}</button>`).join('')}</div>${any?'':'<div class="ft" style="color:#b45309">Alle passenden Kliniken sind voll. Bring den Patienten in die nächste Notaufnahme.</div>'}`; } }
  if(r.req&&r.req.startsWith('cell:')){ const v=G.veh(r.req.slice(5)); if(v){ const pws=s.stations.filter(x=>x.type==='pw'||x.type==='bepo').map(x=>({x,d:G.km(v.ll,x.ll)})).sort((a,b)=>a.d-b.d);
-  acts=`<div class="btns" style="margin-top:8px">${pws.map(({x,d})=>`<button class="btn ghost sm" data-act="cell" data-v="${v.id}" data-s="${x.id}">${ic('shield',15)}${esc(x.name)} · ${d.toFixed(1)} km${x.ext.includes('Zellentrakt')?' · Zellen':''}</button>`).join('')||'<span class="t2">Keine Polizeiwache vorhanden</span>'}</div>`; } }
+  acts=`<div class="btns" style="margin-top:8px">${pws.map(({x,d})=>`<button class="btn ghost sm" data-act="cell" data-v="${v.id}" data-s="${x.id}">${ic('shield',15)}${esc(x.name)} · ${d.toFixed(1)} km${x.ext.includes(REG.cells||'Zellentrakt')?' · Zellen':''}</button>`).join('')||'<span class="t2">Keine Polizeiwache vorhanden</span>'}</div>`; } }
  if(r.req&&r.req.startsWith('nachf:')) acts=`<div class="btns" style="margin-top:8px"><button class="btn sm" data-act="nachf" data-r="${r.id}" data-m="${r.req.slice(6)}">Einsatz öffnen</button></div>`;
  return `<div class="row" style="align-items:start"><span class="fms f${r.f}">${r.f}</span><span><span class="t1" style="font-size:14px">${esc(r.who)}</span><br><span style="font-size:14px;color:#3f3f46">${esc(r.txt)}</span>${acts}</span><span class="t2">${r.t}</span></div>`; }
 V.funk=()=>{ const s=S(); $('sTitle').textContent='Funk'; $('sSub').textContent='Statusmeldungen und Sprechwünsche'; const l=s.radio.slice().reverse(), req=l.filter(r=>r.req);
@@ -282,7 +281,7 @@ V.wache=()=>{ const s=S(),x=G.st(cur); if(!x) return null; const t=STATION_TYPES
  let b=tabs(T); const vs=s.vehicles.filter(v=>v.st===x.id), ps=s.people.filter(p=>p.st===x.id);
  if(tab==='info'){ b+=`<div class="card c-${t.org}"><h4>Ausbaustufe ${x.lvl} von ${t.max}</h4><div class="lv">${Array.from({length:t.max},(_,i)=>`<i class="${i<x.lvl?'on':''}"></i>`).join('')}</div>
   <div class="kv" style="margin-top:10px">${t.slots?`<span>Stellplätze</span><span>${vs.length} / ${G.slotsOf(x)}</span>`:''}${t.staff?`<span>Personal</span><span>${ps.length} / ${G.staffCap(x)}</span>`:''}${t.delay?`<span>Ausrückzeit Ehrenamt</span><span>~${Math.round(t.delay*.6*10/60*10)/10} min</span>`:''}<span>Bundesland</span><span>${esc(STATES[x.state]?.name||'')}</span><span>Laufende Kosten</span><span>${eur(t.price*.002*x.lvl)} / Tag</span></div></div>
-  ${x.type==='ff'?(()=>{ const a=G.ffAvail(x); return `<div class="card"><h4>Ehrenamtliche erreichbar: ${a.here} von ${a.total}</h4><div class="prog c-fw"><i style="width:${a.total?a.here/a.total*100:0}%"></i></div><div class="ft">${esc(a.text)}. Fahrzeuge rücken notfalls mit halber Besatzung aus.</div></div>`; })():''}
+  ${G.VOL.includes(x.type)?(()=>{ const a=G.ffAvail(x); return `<div class="card"><h4>Ehrenamtliche erreichbar: ${a.here} von ${a.total}</h4><div class="prog c-fw"><i style="width:${a.total?a.here/a.total*100:0}%"></i></div><div class="ft">${esc(a.text)}. Fahrzeuge rücken notfalls mit halber Besatzung aus.</div></div>`; })():''}
   ${t.sandbox?'<p class="t2">Super-Wache aus dem Sandkasten: alle Fahrzeuge und Erweiterungen des Bereichs, voll ausgebildetes Personal.</p>':''}
   <div class="btns">${x.lvl<t.max?`<button class="btn" data-act="up" data-id="${x.id}">${ic('up')}Ausbauen · ${mio(G.upCost(x))}</button>`:''}${t.slots?`<button class="btn ghost" data-act="buyAt" data-id="${x.id}">${ic('truck')}Fahrzeug kaufen</button>`:''}${t.staff?`<label class="btn ghost" style="gap:10px"><input type="checkbox" data-act="autohire" data-id="${x.id}" ${x.autoHire!==false?'checked':''}>Auto-Personal</label>`:''}<button class="btn ghost" data-act="sellSt" data-id="${x.id}">${ic('trash')}Verkaufen</button></div>`;
   if(['sfw','srd','spol'].includes(x.type)) b+=`<p class="t2" style="margin-top:12px">Mit dieser Schule dauern Lehrgänge für ${ORG[t.org]} halb so lang und kosten weniger.</p>`; }
@@ -346,17 +345,18 @@ V.person=()=>{ const s=S(),p=G.person(cur); if(!p) return null; $('sTitle').inne
  <label class="field" style="margin-top:16px"><span>Wache wechseln</span><select data-act="transfer" data-id="${p.id}">${hosts.map(h=>`<option value="${h.id}" ${h.id===p.st?'selected':''}>${esc(h.name)}</option>`).join('')}</select></label>
  <div class="btns"><button class="btn ghost" data-act="renP" data-id="${p.id}">${ic('edit')}Umbenennen</button><button class="btn ghost" data-act="femP" data-id="${p.id}">${p.f?'Männliche Form':'Weibliche Form'}</button>${s.mode==='sandbox'?`<button class="btn ghost" data-act="xpP" data-id="${p.id}">${ic('up')}+1.000 Erfahrung</button>`:''}<button class="btn ghost" data-act="fireP" data-id="${p.id}">${ic('trash')}Entlassen</button></div>`; };
 /* Statistik mit Verlauf: Diagramme als SVG, Farben je Bereich (Reihenfolge Feuerwehr, Polizei, Rettungsdienst geprüft) */
-const COL={fw:'#d7192d',pol:'#2563eb',rd:'#e8590c'};
+const SEGS=REG.segs||[{n:'Feuerwehr',s:'FW',o:['fw'],c:'#d7192d'},{n:'Polizei',s:'POL',o:['pol'],c:'#2563eb'},{n:'Rettungsdienst',s:'RD',o:['rd'],c:'#e8590c'}];
+const segv=(d,g)=>g.o.reduce((a,o)=>a+(d[o]||0),0), sumv=d=>SEGS.reduce((a,g)=>a+segv(d,g),0);
 const nice=v=>{ if(v<=0) return 1; const p=Math.pow(10,Math.floor(Math.log10(v))), f=v/p; return (f<=1?1:f<=2?2:f<=5?5:10)*p; };
 const topR=(x,y,w,h,r)=>{ r=Math.min(r,w/2,h); return h<=0?'':`M${x},${y+h}V${y+r}Q${x},${y} ${x+r},${y}H${x+w-r}Q${x+w},${y} ${x+w},${y+r}V${y+h}Z`; };
 const bottomR=(x,y,w,h,r)=>{ r=Math.min(r,w/2,h); return h<=0?'':`M${x},${y}V${y+h-r}Q${x},${y+h} ${x+r},${y+h}H${x+w-r}Q${x+w},${y+h} ${x+w},${y+h-r}V${y}Z`; };
 const tipAttr=t=>`data-tip="${esc(t)}"`;
-function chartMissions(D){ const W=620,Hh=190,L=34,B=24,T=8, n=D.length, bw=(W-L)/n, max=nice(Math.max(1,...D.map(d=>d.fw+d.rd+d.pol))), y=v=>T+(Hh-T-B)*(1-v/max);
+function chartMissions(D){ const W=620,Hh=190,L=34,B=24,T=8, n=D.length, bw=(W-L)/n, max=nice(Math.max(1,...D.map(sumv))), y=v=>T+(Hh-T-B)*(1-v/max);
  let g=''; for(let i=0;i<=4;i++){ const v=max*i/4, yy=y(v); g+=`<line class="gl" x1="${L}" x2="${W}" y1="${yy}" y2="${yy}"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${Math.round(v)}</text>`; }
- D.forEach((d,i)=>{ const x=L+i*bw+bw*.18, w=bw*.64; let acc=0; const segs=['fw','pol','rd'].filter(k=>d[k]>0);
-  segs.forEach((k,j)=>{ const y0=y(acc+d[k]), h=y(acc)-y0-(j?2:0); acc+=d[k]; g+=j===segs.length-1?`<path d="${topR(x,y0,w,Math.max(0,h),4)}" fill="${COL[k]}"/>`:`<rect x="${x}" y="${y0}" width="${w}" height="${Math.max(0,h-2)}" fill="${COL[k]}"/>`; });
+ D.forEach((d,i)=>{ const x=L+i*bw+bw*.18, w=bw*.64; let acc=0; const segs=SEGS.filter(g=>segv(d,g)>0);
+  segs.forEach((k,j)=>{ const val=segv(d,k), y0=y(acc+val), h=y(acc)-y0-(j?2:0); acc+=val; g+=j===segs.length-1?`<path d="${topR(x,y0,w,Math.max(0,h),4)}" fill="${k.c}"/>`:`<rect x="${x}" y="${y0}" width="${w}" height="${Math.max(0,h-2)}" fill="${k.c}"/>`; });
   if(i%Math.ceil(n/10)===0||i===n-1) g+=`<text x="${x+w/2}" y="${Hh-6}" text-anchor="middle">${d.lab}</text>`;
-  g+=`<rect x="${L+i*bw}" y="${T}" width="${bw}" height="${Hh-T-B}" fill="transparent" ${tipAttr(`${d.lab}${d.cur?' (heute)':''}\nFeuerwehr ${d.fw}\nPolizei ${d.pol}\nRettungsdienst ${d.rd}${d.failed?'\nÜbernommen '+d.failed:''}`)}/>`; });
+  g+=`<rect x="${L+i*bw}" y="${T}" width="${bw}" height="${Hh-T-B}" fill="transparent" ${tipAttr(`${d.lab}${d.cur?' (heute)':''}${SEGS.map(g=>`\n${g.n} ${segv(d,g)}`).join('')}${d.failed?'\nÜbernommen '+d.failed:''}`)}/>`; });
  return `<svg class="chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Erledigte Einsätze pro Tag">${g}</svg>`; }
 function chartSaldo(D){ const W=620,Hh=170,L=56,B=24,T=8,n=D.length,bw=(W-L)/n, vals=D.map(d=>d.earned-d.spent), m=nice(Math.max(1,...vals.map(Math.abs))), mid=T+(Hh-T-B)/2, sc=(Hh-T-B)/2/m;
  let g=`<line x1="${L}" x2="${W}" y1="${mid}" y2="${mid}" stroke="#a1a1aa"/>`; [m,-m].forEach(v=>g+=`<line class="gl" x1="${L}" x2="${W}" y1="${mid-v*sc}" y2="${mid-v*sc}"/><text x="${L-6}" y="${mid-v*sc+4}" text-anchor="end">${v>0?'+':'−'}${mio(Math.abs(v)).replace(' €','')}</text>`);
@@ -373,28 +373,28 @@ function chartCash(D){ const W=620,Hh=150,L=56,B=24,T=10,n=D.length, v=D.map(d=>
 let statRange=14;
 V.stats=()=>{ const s=S(); $('sTitle').textContent='Statistik'; $('sSub').textContent=s.name+' · '+s.city.name; const d=s.stats.done;
  const D=[...s.hist,Object.assign({},s.today,{cash:s.cash,cur:true})].slice(-statRange);
- return `<div class="grid" style="margin-bottom:12px">${[['Einsätze erledigt',d.fw+d.rd+d.pol],['Ø Bewertung',s.stats.rated?(s.stats.stars/s.stats.rated).toFixed(1).replace('.',',')+' ★':'–'],['Übernommen (verfehlt)',s.stats.failed||0],['Großlagen',s.stats.big||0],['Beförderungen',s.stats.promotions||0],['Einnahmen',mio(s.stats.earned)],['Ausgaben',mio(s.stats.spent)],['Patienten transportiert',s.stats.patients],['Festnahmen übergeben',s.stats.prisoners]].map(([k,v])=>`<div class="card" style="margin:0"><span class="t2">${k}</span><div style="font-size:24px;font-weight:800">${v}</div></div>`).join('')}</div>
+ return `<div class="grid" style="margin-bottom:12px">${[['Einsätze erledigt',sumv(d)],['Ø Bewertung',s.stats.rated?(s.stats.stars/s.stats.rated).toFixed(1).replace('.',',')+' ★':'–'],['Übernommen (verfehlt)',s.stats.failed||0],['Großlagen',s.stats.big||0],['Beförderungen',s.stats.promotions||0],['Einnahmen',mio(s.stats.earned)],['Ausgaben',mio(s.stats.spent)],['Patienten transportiert',s.stats.patients],['Festnahmen übergeben',s.stats.prisoners]].map(([k,v])=>`<div class="card" style="margin:0"><span class="t2">${k}</span><div style="font-size:24px;font-weight:800">${v}</div></div>`).join('')}</div>
  <div class="chips">${[[7,'7 Tage'],[14,'14 Tage'],[30,'30 Tage'],[120,'Alles']].map(([k,n])=>`<button class="chip" data-range="${k}" aria-pressed="${statRange===k}">${n}</button>`).join('')}</div>
- <div class="card"><h4>Erledigte Einsätze pro Tag</h4><div class="legend"><span><i style="background:${COL.fw}"></i>Feuerwehr</span><span><i style="background:${COL.pol}"></i>Polizei</span><span><i style="background:${COL.rd}"></i>Rettungsdienst</span></div>${chartMissions(D)}</div>
+ <div class="card"><h4>Erledigte Einsätze pro Tag</h4><div class="legend">${SEGS.map(g=>`<span><i style="background:${g.c}"></i>${g.n}</span>`).join('')}</div>${chartMissions(D)}</div>
  <div class="card"><h4>Tagessaldo</h4><div class="legend"><span><i style="background:#2563eb"></i>Überschuss</span><span><i style="background:#d7192d"></i>Verlust</span></div>${chartSaldo(D)}</div>
  ${s.mode==='sandbox'?'':`<div class="card"><h4>Kontostand am Tagesende</h4>${chartCash(D)}</div>`}
- <div class="card"><h4>Verlauf als Tabelle</h4><div style="overflow-x:auto"><table class="tb"><thead><tr><th>Tag</th><th>FW</th><th>POL</th><th>RD</th><th>Übern.</th><th>Ø ★</th><th>Einnahmen</th><th>Ausgaben</th><th>Kontostand</th></tr></thead><tbody>${D.slice().reverse().map(x=>`<tr><td>${x.lab}${x.cur?' (heute)':''}</td><td>${x.fw}</td><td>${x.pol}</td><td>${x.rd}</td><td>${x.failed||0}</td><td>${x.rated?(x.stars/x.rated).toFixed(1).replace('.',','):'–'}</td><td>${eur(x.earned)}</td><td>${eur(x.spent)}</td><td>${s.mode==='sandbox'?'∞':mio(x.cash)}</td></tr>`).join('')}</tbody></table></div></div>
+ <div class="card"><h4>Verlauf als Tabelle</h4><div style="overflow-x:auto"><table class="tb"><thead><tr><th>Tag</th>${SEGS.map(g=>`<th>${g.s}</th>`).join('')}<th>Übern.</th><th>Ø ★</th><th>Einnahmen</th><th>Ausgaben</th><th>Kontostand</th></tr></thead><tbody>${D.slice().reverse().map(x=>`<tr><td>${x.lab}${x.cur?' (heute)':''}</td>${SEGS.map(g=>`<td>${segv(x,g)}</td>`).join('')}<td>${x.failed||0}</td><td>${x.rated?(x.stars/x.rated).toFixed(1).replace('.',','):'–'}</td><td>${eur(x.earned)}</td><td>${eur(x.spent)}</td><td>${s.mode==='sandbox'?'∞':mio(x.cash)}</td></tr>`).join('')}</tbody></table></div></div>
  <div class="card"><h4>Bestand</h4><div class="kv"><span>Wachen</span><span>${s.stations.length}</span><span>Fahrzeuge</span><span>${G.own().length}</span><span>Personal</span><span>${s.people.length}</span><span>Level</span><span>${s.level} (${Math.round(s.xp)} / ${G.xpNeed(s.level)} XP)</span></div></div>`; };
 
 /* Gebietsabdeckung */
 let covOrg=null;
-V.abdeckung=()=>{ const s=S(); covOrg=covOrg||s.settings.cover||'rd'; s.settings.cover=covOrg; $('sTitle').textContent='Gebietsabdeckung'; $('sSub').textContent='Rot auf der Karte: dort ist gerade niemand schnell genug';
- const cv=G.coverage(covOrg), sug=G.coverSuggest(covOrg), all=['fw','rd','pol'].map(o=>[o,G.coverage(o)]);
- return `<div class="chips">${[['fw','Feuerwehr'],['rd','Rettungsdienst'],['pol','Polizei']].map(([k,n])=>`<button class="chip" data-act="covOrg" data-v="${k}" aria-pressed="${covOrg===k}">${n}</button>`).join('')}</div>
+V.abdeckung=()=>{ const s=S(); covOrg=covOrg||s.settings.cover||REG.cover[0]; s.settings.cover=covOrg; $('sTitle').textContent='Gebietsabdeckung'; $('sSub').textContent='Rot auf der Karte: dort ist gerade niemand schnell genug';
+ const cv=G.coverage(covOrg), sug=G.coverSuggest(covOrg), all=REG.cover.map(o=>[o,G.coverage(o)]);
+ return `<div class="chips">${REG.cover.map(k=>[k,ORG[k]]).map(([k,n])=>`<button class="chip" data-act="covOrg" data-v="${k}" aria-pressed="${covOrg===k}">${n}</button>`).join('')}</div>
  <div class="grid" style="margin-bottom:10px">${all.map(([o,c])=>`<div class="card c-${o}" style="margin:0"><span class="t2">${ORG[o]} in ${G.COVER_T[o]} min</span><div style="font-size:24px;font-weight:800">${c?Math.round(c.pct*100)+' %':'–'}</div><div class="prog"><i style="width:${c?c.pct*100:0}%"></i></div><div class="ft">${c?c.units+' freie Fahrzeuge':'Keine Wache'}</div></div>`).join('')}</div>
  ${sug?`<div class="card"><h4>Vorschlag</h4><p>${esc(sug.call)} (${esc(sug.type)}) von ${esc(sug.from)} nach <b>${esc(sug.to)}</b> verlegen. Das schließt etwa ${sug.pct} % der Fläche zusätzlich.</p><div style="margin-top:10px"><button class="btn sm" data-act="sug" data-v="${sug.vid}" data-s="${sug.sid}">${ic('pin',15)}Verlegen</button></div></div>`:cv&&cv.pct<1?'<div class="card"><h4>Kein Vorschlag</h4><p>Es gibt gerade kein freies Fahrzeug, das ohne neue Lücke verlegt werden kann. Mehr Fahrzeuge oder eine weitere Wache helfen.</p></div>':''}
- <p class="t2">Gezählt werden freie ${covOrg==='fw'?'Löschfahrzeuge':covOrg==='rd'?'Rettungswagen':'Streifenwagen'} mit Besatzung, die mit Sonderrechten in ${G.COVER_T[covOrg]} Minuten ankommen. Verkehr und Wetter rechnen mit. Verlegte Fahrzeuge holst du im Fahrzeug über „Zur Heimatwache“ zurück.</p>`; };
+ <p class="t2">Gezählt werden freie ${REG.orgs[covOrg].units} mit Besatzung, die mit Sonderrechten in ${G.COVER_T[covOrg]} Minuten ankommen. Verkehr und Wetter rechnen mit. Verlegte Fahrzeuge holst du im Fahrzeug über „Zur Heimatwache“ zurück.</p>`; };
 
 /* Dienstgrad des Spielers */
 V.rang=()=>{ const s=S(), r=G.playerRank(); $('sTitle').textContent='Dein Dienstgrad'; $('sSub').textContent=r.ls+' · '+r.stateName;
  return `<div class="card"><div class="rk"><span class="badge">${ic('medal')}</span><span><span class="t2">${esc(r.ls)}</span><br><b style="font-size:19px">${esc(r.fn)}</b><br><span class="t2">${esc(r.title)}</span></span></div>
  ${r.next&&s.mode!=='sandbox'?`<div class="kv" style="margin-top:12px"><span>Nächster Aufstieg</span><span>Level ${r.next.lvl}</span><span>Dann</span><span>${esc(r.next.fn)}, ${esc(r.next.title)}</span></div><div class="prog" style="margin-top:10px;--c:#facc15"><i style="width:${Math.min(100,s.xp/G.xpNeed(s.level)*100)}%"></i></div><div class="ft">Level ${s.level}: ${Math.round(s.xp)} von ${G.xpNeed(s.level)} Erfahrungspunkten</div>`:''}</div>
- <p class="t2">Disponenten in Leitstellen sind meist Beamte im feuerwehrtechnischen Dienst. Deine Funktion steigt mit dem Level, die Amtsbezeichnung folgt der Laufbahn der Berufsfeuerwehr in ${esc(r.stateName)}. Ziehst du in ein anderes Bundesland, ändern sich die Bezeichnungen.</p>
+ <p class="t2">${REG.rankInfo?REG.rankInfo(r):`Disponenten in Leitstellen sind meist Beamte im feuerwehrtechnischen Dienst. Deine Funktion steigt mit dem Level, die Amtsbezeichnung folgt der Laufbahn der Berufsfeuerwehr in ${esc(r.stateName)}. Ziehst du in ein anderes Bundesland, ändern sich die Bezeichnungen.`}</p>
  <h3 class="sec">Aufstieg</h3><ul class="ladder">${r.all.map((x,i)=>`<li class="${i===r.idx?'on':i<r.idx?'past':''}"><span>Lv ${x.lvl}</span><span>${esc(x.fn)}<br><span class="t2">${esc(x.title)}</span></span></li>`).join('')}</ul>`; };
 
 /* Kalender, Tageszeit und Wetter */
@@ -460,7 +460,7 @@ $('sheet').addEventListener('click',async e=>{
  if(act==='sbWx'){ G.sbWeather(a.dataset.v); toast('Wetter: '+G.WX[a.dataset.v].n); hud(); render(true); return; }
  if(act==='sbTime'){ G.sbTime(+a.dataset.v); toast('Uhrzeit: '+G.clockStr(s.clock)+' Uhr'); hud(); render(true); return; }
  if(act==='sbEv'){ G.forceEvent(a.dataset.v); toast('Veranstaltung läuft: '+(G.activeEvents().find(x=>x.id===a.dataset.v)||{n:a.dataset.v}).n); render(true); return; }
- if(act==='sbSuper'){ dlg(`<h2>Super-Wache bauen</h2><p class="lead">Danach den Standort auf der Karte antippen. Die Wache bekommt alle Fahrzeuge, alle Erweiterungen und voll ausgebildetes Personal ihres Bereichs.</p>${['superfw','superrd','superpol'].map(k=>{const t=STATION_TYPES[k];return`<button class="row c-${t.org}" data-k="${k}"><span class="dot"></span><span><span class="t1">${t.name}</span><br><span class="t2">${VEHICLES.filter(v=>v[2]===t.org).length} Fahrzeuge · ${t.ext.length} Erweiterungen</span></span><span></span></button>`}).join('')}<div style="margin-top:12px"><button class="btn ghost" id="bX" style="width:100%">Abbrechen</button></div>`);
+ if(act==='sbSuper'){ dlg(`<h2>Super-Wache bauen</h2><p class="lead">Danach den Standort auf der Karte antippen. Die Wache bekommt alle Fahrzeuge, alle Erweiterungen und voll ausgebildetes Personal ihres Bereichs.</p>${(REG.supers||['superfw','superrd','superpol']).map(k=>{const t=STATION_TYPES[k];return`<button class="row c-${t.org}" data-k="${k}"><span class="dot"></span><span><span class="t1">${t.name}</span><br><span class="t2">${VEHICLES.filter(v=>v[2]===t.org).length} Fahrzeuge · ${t.ext.length} Erweiterungen</span></span><span></span></button>`}).join('')}<div style="margin-top:12px"><button class="btn ghost" id="bX" style="width:100%">Abbrechen</button></div>`);
   $('bX').onclick=closeDlg; $('dlgBox').querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{ closeDlg(); placeStation(b.dataset.k); }); return; }
  if(act==='build'){ buildDlg(); return; }
  if(act==='rate'){ s.settings.spawnRate=+a.dataset.v; G.save(); render(true); toast('Einsatz-Häufigkeit geändert'); return; }
