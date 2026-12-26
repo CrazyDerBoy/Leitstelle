@@ -143,6 +143,8 @@ const M = (() => {
  /* amtliche 3D-Gebäude rund um die Kartenmitte nachladen */
  let lodAt=0; function loadLod(now){ if(now-lodAt<1200||!GL3D.ok||!GL3D.origin||fallback) return; lodAt=now; const c=map.getCenter(); LOD2.update([c.lng,c.lat],map.getZoom()>=14.6&&!!(G.S?G.S.settings.buildings3d:GL3D.env.buildings)); }
  const isWater=ll=>{ try{ if(!map||fallback||!map.queryRenderedFeatures) return false; const p=map.project(ll); return map.queryRenderedFeatures(p).some(f=>f.sourceLayer==='water')&&!map.queryRenderedFeatures(p).some(f=>f.sourceLayer==='transportation'); }catch(e){ return false; } };
+ /* Wasser im Umkreis von etwa 200 m? Für Bootswachen, damit Boote nicht über Land fahren */
+ const nearWater=ll=>{ if(!map||fallback||!map.queryRenderedFeatures) return true; const kx=111320*Math.cos(ll[1]*Math.PI/180); for(const r of [0,60,130,200]) for(let i=0;i<(r?12:1);i++){ const a=i*.5236; if(isWater([ll[0]+Math.cos(a)*r/kx,ll[1]+Math.sin(a)*r/110570])) return true; } return false; };
  const HIT=['mis','mcl','veh','stn'];
  function pickAt(pt){ if(!map.queryRenderedFeatures||!map.getLayer) return null; const pad=18, layers=HIT.filter(l=>map.getLayer(l)); if(!layers.length) return null;
   const f=map.queryRenderedFeatures([[pt.x-pad,pt.y-pad-14],[pt.x+pad,pt.y+pad]],{layers})||[]; if(!f.length) return null;
@@ -240,7 +242,7 @@ const M = (() => {
  function setCover(org){ if(org!==coverOrg){ coverOrg=org; lastCov='x'; syncOverlays(); } }
  function apply3d(){ if(!map||!map.getLayer) return; const on=!G.S||G.S.settings.buildings3d; for(const id of ['b3d','b','own3d']) if(map.getLayer(id)) map.setLayoutProperty(id,'visibility',on?'visible':'none'); palKey=''; if(G.S){ GL3D.env.buildings=!!G.S.settings.buildings3d; palette(G.daylight().dark); } }
  function clear(){ srcKey={}; if(G.S) GL3D.setOrigin(G.S.city.ll); bDirty=true; seen=new Set(); ambKey=''; bear={}; setFollow(null); if(map&&map.getSource) for(const id of SRC){ const s=map.getSource(id); if(s) s.setData(EMPTY); } }
- const api={isWater,init,onReady,setAmbient,setCover,setFollow,north,fitStations,flyTo,ease,startOrbit,stopOrbit,setCenter,sync,clear,pickPoint,cancelPick,apply3d,shapeOf,draw,select,
+ const api={isWater,nearWater,init,onReady,setAmbient,setCover,setFollow,north,fitStations,flyTo,ease,startOrbit,stopOrbit,setCenter,sync,clear,pickPoint,cancelPick,apply3d,shapeOf,draw,select,
   get following(){return follow},get map(){return map},get fallback(){return fallback}};
  return api;
 })();

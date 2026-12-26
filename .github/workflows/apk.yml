@@ -11,7 +11,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Spieldateien in die App packen
-        run: mkdir -p www && cp -r index.html js data www/
+        run: |
+          mkdir -p www && cp -r index.html js data www/
+          python3 us/build.py www-us
       - name: Signaturschlüssel aus Secrets
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 || secrets.KEYSTORE }}
@@ -30,14 +32,27 @@ jobs:
           set -o pipefail
           gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log || { { grep -A12 "What went wrong" build.log; grep -E "Caused by|error:" build.log | head -15; } | head -45 | while read -r l; do echo "::error::$l"; done; exit 1; }
       - name: APK umbenennen
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Leitstelle.apk
+        run: |
+          cp android/app/build/outputs/apk/de/debug/app-de-debug.apk Leitstelle.apk
+          cp android/app/build/outputs/apk/us/debug/app-us-debug.apk Dispatch-USA.apk
       - uses: actions/upload-artifact@v4
         with: { name: Leitstelle-APK, path: Leitstelle.apk }
+      - uses: actions/upload-artifact@v4
+        with: { name: Dispatch-USA-APK, path: Dispatch-USA.apk }
+      # Zuerst die USA-Ausgabe, ohne „latest“: ältere Deutschland-Apps lesen releases/latest und müssen dort Leitstelle.apk finden
+      - name: Release Dispatch USA
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: us-build-${{ github.run_number }}
+          name: Dispatch USA Build ${{ github.run_number }}
+          body: APK der USA-Ausgabe zum Installieren auf Android. Eigene App, läuft neben der Deutschland-Ausgabe.
+          files: Dispatch-USA.apk
+          make_latest: false
       - name: Release mit APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: Leitstelle Build ${{ github.run_number }}
-          body: APK zum Installieren auf Android. Das Spiel lädt online immer die neueste Version von GitHub Pages.
+          body: APK der Deutschland-Ausgabe zum Installieren auf Android.
           files: Leitstelle.apk
           make_latest: true

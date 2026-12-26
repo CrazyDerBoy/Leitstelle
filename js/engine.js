@@ -70,7 +70,7 @@ const G = (() => {
  let evMemo={k:-1,v:[]};
  function activeEvents(){ if(!S) return []; const k=Math.floor((S.clock+(S.tOff||0))/MIN); if(evMemo.k===k&&evMemo.s===S) return evMemo.v; const t=gdate().getTime(), y=gdate().getFullYear(), h=gdate().getHours();
   const v=[...eventsYear(y-1),...eventsYear(y)].filter(e=>t>=e.from&&t<e.to&&(!e.hours||(h>=e.hours[0]&&h<e.hours[1])));
-  if(S.forceEv&&S.forceEv.until>S.clock&&!v.some(e=>e.id===S.forceEv.id)){ const d=[...eventsYear(y),...eventsYear(y+1)].find(e=>e.id===S.forceEv.id); if(d) v.push(Object.assign({},d,{forced:true})); }
+  if(S.forceEv&&S.forceEv.until>S.clock&&!v.some(e=>e.id===S.forceEv.id)){ const d=[...eventsYear(y),...eventsYear(y+1),...(REG.events?REG.events(y,{state:S.state,city:S.city.name,hs:hashInt(S.city.name),easter,HOUR,all:true}):[])].find(e=>e.id===S.forceEv.id); if(d) v.push(Object.assign({},d,{forced:true})); }
   evMemo={k,v,s:S}; return v; }
  function upcoming(days=60){ const t=gdate().getTime(), y=gdate().getFullYear(); return [...eventsYear(y),...eventsYear(y+1)].filter(e=>e.to>t&&e.from<t+days*DAYMS); }
  function forceEvent(id){ S.forceEv={id,until:S.clock+6*HOUR}; evMemo.k=-1; radio('Leitstelle','ls',2,'Veranstaltung gestartet: '+(activeEvents().find(e=>e.id===id)||{n:id}).n+'.'); save(); }

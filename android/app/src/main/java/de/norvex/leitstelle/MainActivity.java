@@ -22,7 +22,6 @@ import java.util.Map;
 
 /** Leitstelle: lädt das mitgelieferte Spiel; neue Versionen kommen über den eingebauten Updater. */
 public class MainActivity extends Activity {
-  private static final String ONLINE = "https://crazyderboy.github.io/leitstelle/";
   private static final String OFFLINE = "https://appassets.androidplatform.net/assets/index.html";
   private WebView web;
   private boolean fellBack = false;
@@ -63,10 +62,10 @@ public class MainActivity extends Activity {
     getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     if (online()) updater.check(false);
   }
-  /** Amtliche 3D-Gebäude (BKG): über die App laden und auf dem Gerät zwischenspeichern. */
+  /** Amtliche Gebäudedaten (BKG bzw. USA Structures): über die App laden und auf dem Gerät zwischenspeichern. */
   private WebResourceResponse geoTile(WebResourceRequest r) {
     String host = r.getUrl().getHost();
-    if (host == null || !(host.equals("sgx.geodatenzentrum.de") || host.equals("sg.geodatenzentrum.de")) || !"GET".equals(r.getMethod())) return null;
+    if (host == null || !(host.equals("sgx.geodatenzentrum.de") || host.equals("sg.geodatenzentrum.de") || host.equals("services2.arcgis.com")) || !"GET".equals(r.getMethod())) return null;
     try {
       HttpURLConnection c = (HttpURLConnection) new URL(r.getUrl().toString()).openConnection();
       c.setConnectTimeout(10000);
@@ -79,7 +78,7 @@ public class MainActivity extends Activity {
       Map<String, String> h = new HashMap<>();
       h.put("Access-Control-Allow-Origin", "*");
       String msg = c.getResponseMessage();
-      String mime = r.getUrl().getPath() != null && r.getUrl().getPath().endsWith(".json") ? "application/json" : "application/octet-stream";
+      String mime = r.getUrl().getPath() != null && (r.getUrl().getPath().endsWith(".json") || r.getUrl().getPath().endsWith("/query")) ? "application/json" : "application/octet-stream";
       return new WebResourceResponse(mime, null, code, msg == null || msg.isEmpty() ? "OK" : msg, h, in);
     } catch (Exception e) {
       return null;

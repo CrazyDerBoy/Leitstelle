@@ -9,12 +9,17 @@ android {
     versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
     versionName "0.7." + (System.getenv('GITHUB_RUN_NUMBER') ?: '1')
   }
+  flavorDimensions 'land'
+  productFlavors {
+    de { dimension 'land'; buildConfigField 'String', 'TAG', '"build-"'; resValue 'string', 'app_name', 'Leitstelle' }
+    us { dimension 'land'; applicationId 'de.norvex.dispatchusa'; versionName '1.0.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '1'); buildConfigField 'String', 'TAG', '"us-build-"'; resValue 'string', 'app_name', 'Dispatch USA' }
+  }
   signingConfigs {
     fixed { storeFile file('../leitstelle.keystore'); storePassword System.getenv('KEYSTORE_PASSWORD'); keyAlias 'leitstelle'; keyPassword System.getenv('KEYSTORE_PASSWORD') }
   }
   buildTypes { debug { signingConfig signingConfigs.fixed } }
   buildFeatures { buildConfig true }
-  sourceSets { main { assets.srcDirs = ['../../www'] } }
+  sourceSets { de { assets.srcDirs = ['../../www'] }; us { assets.srcDirs = ['../../www-us'] } }
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies { implementation 'androidx.webkit:webkit:1.11.0'; implementation 'androidx.core:core:1.13.1' }

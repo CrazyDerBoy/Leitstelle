@@ -18,9 +18,9 @@ import java.net.URL;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Prüft beim Start die neueste GitHub-Release und bietet das Update an. */
+/** Prüft beim Start die neueste GitHub-Release dieser Ausgabe (Tag build-… für Deutschland, us-build-… für die USA) und bietet das Update an. */
 final class Updater {
-  private static final String API = "https://api.github.com/repos/CrazyDerBoy/Leitstelle/releases/latest";
+  private static final String API = "https://api.github.com/repos/CrazyDerBoy/Leitstelle/releases?per_page=40";
   private final Activity a;
   private boolean busy;
   private String pendingUrl; private int pendingBuild;
@@ -30,15 +30,19 @@ final class Updater {
     if (busy) return; busy = true;
     new Thread(() -> {
       try {
-        JSONObject r = new JSONObject(get(API));
-        int build = Integer.parseInt(r.getString("tag_name").replaceAll("\\D+", ""));
-        String url = null; JSONArray as = r.getJSONArray("assets");
-        for (int i = 0; i < as.length(); i++) { JSONObject x = as.getJSONObject(i); if (x.getString("name").endsWith(".apk")) url = x.getString("browser_download_url"); }
+        JSONArray list = new JSONArray(get(API)); String url = null; int build = 0;
+        for (int k = 0; k < list.length(); k++) {
+          JSONObject r = list.getJSONObject(k); String tag = r.optString("tag_name");
+          if (!tag.matches(java.util.regex.Pattern.quote(BuildConfig.TAG) + "\\d+") || r.optBoolean("draft")) continue;
+          int n = Integer.parseInt(tag.substring(BuildConfig.TAG.length())); if (n <= build) continue;
+          JSONArray as = r.getJSONArray("assets");
+          for (int i = 0; i < as.length(); i++) { JSONObject x = as.getJSONObject(i); if (x.getString("name").endsWith(".apk")) { url = x.getString("browser_download_url"); build = n; } }
+        }
         final String u = url; final int b = build;
         a.runOnUiThread(() -> {
           busy = false;
           if (u != null && b > BuildConfig.VERSION_CODE) offer(u, b);
-          else if (manual) Toast.makeText(a, "Leitstelle ist aktuell (Build " + BuildConfig.VERSION_CODE + ")", Toast.LENGTH_SHORT).show();
+          else if (manual) Toast.makeText(a, a.getString(R.string.app_name) + " ist aktuell (Build " + BuildConfig.VERSION_CODE + ")", Toast.LENGTH_SHORT).show();
         });
       } catch (Exception e) { busy = false; if (manual) a.runOnUiThread(() -> Toast.makeText(a, "Update-Prüfung fehlgeschlagen", Toast.LENGTH_SHORT).show()); }
     }).start();
@@ -63,7 +67,7 @@ final class Updater {
     new Thread(() -> {
       try {
         File dir = new File(a.getCacheDir(), "updates"); dir.mkdirs();
-        File f = new File(dir, "Leitstelle-" + build + ".apk");
+        File f = new File(dir, "Update-" + build + ".apk");
         HttpURLConnection c = open(url); int len = c.getContentLength();
         try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(f)) {
           byte[] buf = new byte[16384]; int n; long got = 0;
@@ -78,7 +82,7 @@ final class Updater {
   void resume() { if (pendingUrl != null && (Build.VERSION.SDK_INT < 26 || a.getPackageManager().canRequestPackageInstalls())) { String u = pendingUrl; pendingUrl = null; download(u, pendingBuild); } }
 
   private void install(File f) {
-    Uri uri = FileProvider.getUriForFile(a, "de.norvex.leitstelle.updates", f);
+    Uri uri = FileProvider.getUriForFile(a, a.getPackageName() + ".updates", f);
     Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
       .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
     a.startActivity(i);
