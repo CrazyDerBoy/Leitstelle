@@ -395,8 +395,11 @@ const G = (() => {
   if(isNight()){ if(REG.night) w*=REG.night(m); else if(m.org==='pol') w*=/Ruhestörung|Schlägerei|Einbruch|Randale|Körperverletzung/.test(m.name)?2.2:1.3; if(/\bVU\b/.test(m.kw)) w*=.8; if(m.org==='fw'&&/^B /.test(m.kw)) w*=1.15; }
   else if(/\bVU\b/.test(m.kw)) w*=1.25;
   return w; }
- function pickTpl(pool){ const act=activeEvents(); if(act.length&&Math.random()<Math.max(...act.map(e=>e.share))){ const ids=new Set(act.map(e=>e.id)); const ev=pool.filter(m=>ids.has(m.ev)); if(ev.length) return pick(ev); }
-  const ws=pool.map(weight), tot=ws.reduce((a,b)=>a+b,0); if(tot<=0) return null; let r=Math.random()*tot; for(let i=0;i<pool.length;i++){ r-=ws[i]; if(r<=0) return pool[i]; } return pool[pool.length-1]; }
+ const RECENT=40; // zuletzt vergebene Einsätze: gleiche Lage soll nicht ständig wiederkommen
+ function pickTpl(pool){ const rec=S.recent||(S.recent=[]), take=m=>{ rec.push(m.id); if(rec.length>RECENT) rec.splice(0,rec.length-RECENT); return m; };
+  const act=activeEvents(); if(act.length&&Math.random()<Math.max(...act.map(e=>e.share))){ const ids=new Set(act.map(e=>e.id)), evR=new Set(rec.slice(-14)), ev=pool.filter(m=>ids.has(m.ev)&&!evR.has(m.id)); if(ev.length) return take(pick(ev)); }
+  const last=new Set(rec.slice(-Math.min(RECENT,Math.floor(pool.length/2))));
+  const ws=pool.map(m=>weight(m)*(last.has(m.id)?.06:1)), tot=ws.reduce((a,b)=>a+b,0); if(tot<=0) return null; let r=Math.random()*tot; for(let i=0;i<pool.length;i++){ r-=ws[i]; if(r<=0&&ws[i]>0) return take(pool[i]); } return take(pool[pool.length-1]); }
  function spawn(force,tid){
   const pool=tid?MISSIONS.filter(m=>m.id===tid):eligible(); if(!pool.length) return null; const open=S.missions.filter(m=>!m.done).length; if(!force&&(open>=maxOpen()||S.missions.filter(m=>!m.done&&!m.sent.length).length>=maxWait())) return null;
   const base=S.stations.filter(s=>HOSTS[stType(s).org].includes(s.type)); if(!base.length) return null;
