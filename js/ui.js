@@ -446,7 +446,7 @@ $('sheet').addEventListener('click',async e=>{
  if(act==='recall') { SFX.play('recall'); G.recall(id); render(true); return; }
  if(act==='hosp'){ try{ await G.toHospital(a.dataset.v,a.dataset.h); }catch(e){ toast(e.message); } render(true); badges(); return; }
  if(act==='tac'&&m){ tryDo(()=>G.setTactic(m.id,a.dataset.v)); render(true); return; }
- if(act==='post'){ const v=G.veh(id); const tg=s.stations.filter(x=>x.id!==(v.post||v.st)&&!['kh','sfw','srd','spol'].includes(x.type)&&!G.isSuper(x));
+ if(act==='post'){ const v=G.veh(id); if(!v) return; const tg=s.stations.filter(x=>x.id!==(v.post||v.st)&&!['kh','sfw','srd','spol'].includes(x.type)&&!G.isSuper(x));
   dlg(`<h2>Standort verlegen</h2><p class="lead">${esc(v.call)} fährt mit Besatzung zu einer anderen Wache und wird von dort alarmiert, bis du es zurückholst. So deckst du Lücken ab.</p>${tg.map(h=>`<button class="row" data-h="${h.id}"><span class="dot" style="--c:var(--${STATION_TYPES[h.type].org})"></span><span><span class="t1">${esc(h.name)}</span><br><span class="t2">${kmT(G.km(v.ll,h.ll))}</span></span><span></span></button>`).join('')}<div style="margin-top:12px"><button class="btn ghost" id="mX" style="width:100%">Abbrechen</button></div>`);
   $('mX').onclick=closeDlg; $('dlgBox').querySelectorAll('[data-h]').forEach(b=>b.onclick=async()=>{ closeDlg(); try{ await G.relocate(id,b.dataset.h); toast(v.call+' fährt nach '+G.st(b.dataset.h).name); }catch(e){ toast(e.message); } render(true); }); return; }
  if(act==='patrol'){ patrolDlg(id); return; }
