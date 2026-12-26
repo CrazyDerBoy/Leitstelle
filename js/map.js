@@ -154,7 +154,7 @@ const M = (() => {
 
  /* ---------- Blaulicht, Ringe und Kamera folgen ---------- */
  let animOn=false, lastAnim=0; function anim(t){ requestAnimationFrame(anim); if(!map||!map.getLayer||t-lastAnim<33) return; const dtA=Math.min(200,t-lastAnim); lastAnim=t;
-  if(GL3D.ok){ GL3D.tick(t,dtA); loadHouses(t); loadLod(t); const w=GL3D.env.wx; if(GL3D.active()||GL3D.flash>0||w==='regen'||w==='schnee'||w==='sturm'||w==='gewitter') map.triggerRepaint&&map.triggerRepaint(); }
+  if(GL3D.ok){ GL3D.tick(t,dtA); loadHouses(t); loadLod(t); const w=REG.wxAs&&REG.wxAs[GL3D.env.wx]||GL3D.env.wx; if(GL3D.active()||GL3D.flash>0||w==='regen'||w==='schnee'||w==='sturm'||w==='gewitter') map.triggerRepaint&&map.triggerRepaint(); }
   try{ if(map.getLayer('veh-sig')){ const ph=Math.floor(t/220)%4; map.setPaintProperty('veh-sig','circle-opacity',ph===0||ph===2?.85:.12); }
    if(map.getLayer('mis-ring')){ const k=(t%1600)/1600; map.setPaintProperty('mis-ring','circle-radius',12+k*20); map.setPaintProperty('mis-ring','circle-opacity',.45*(1-k)); } }catch(e){}
   if(follow&&G.S){ const v=G.veh(follow); if(v&&!(v.fms===2&&!v.moving)) map.jumpTo({center:GL3D.vehLL(v.id)||v.ll}); else setFollow(null); } }
@@ -197,7 +197,7 @@ const M = (() => {
  function circle(ll,r){ const c=[], kx=111.32*Math.cos(ll[1]*Math.PI/180); for(let a=0;a<=64;a++){ const t=a/64*2*Math.PI; c.push([ll[0]+Math.cos(t)*r/1000/kx,ll[1]+Math.sin(t)*r/1000/110.57]); } return [c]; }
  function box(ll,wm,hm){ const kx=111.32*Math.cos(ll[1]*Math.PI/180), dx=wm/2000/kx, dy=hm/2000/110.57; return [[[ll[0]-dx,ll[1]-dy],[ll[0]+dx,ll[1]-dy],[ll[0]+dx,ll[1]+dy],[ll[0]-dx,ll[1]+dy],[ll[0]-dx,ll[1]-dy]]]; }
  const FOOT={bf:[46,32],ff:[30,22],rw:[26,18],pw:[34,24],bepo:[50,34],sek:[34,24],kh:[60,44],flfw:[50,36],lrs:[30,30],phs:[30,30],wsp:[30,20],sfw:[44,30],srd:[40,28],spol:[44,30],superfw:[60,44],superrd:[50,36],superpol:[60,44]};
- function setAmbient(dark,wx){ const k=dark.toFixed(2)+wx; if(!amb||k===ambKey) return; ambKey=k; amb.style.opacity=(dark*.08).toFixed(3); wxl.className='wxl wx-'+wx; GL3D.env.dark=dark; GL3D.env.wx=wx; palette(dark); }
+ function setAmbient(dark,wx){ wx=REG.wxAs&&REG.wxAs[wx]||wx; const k=dark.toFixed(2)+wx; if(!amb||k===ambKey) return; ambKey=k; amb.style.opacity=(dark*.08).toFixed(3); wxl.className='wxl wx-'+wx; GL3D.env.dark=dark; GL3D.env.wx=wx; palette(dark); }
 
  const PROP=REG.prop||[[/Verkehrsunfall|Karambolage|Auffahr|eingeklemmt|Busunfall/,'vu'],[/Baum|Sturm/,'baum'],[/Zugentgleisung|Zugunf|Zugunglück/,'zug']];
  function sync(h){
